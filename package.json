@@ -1,0 +1,12 @@
+{
+  "name": "rotina-leve",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Converse com uma IA, monte uma rotina realista e receba os avisos no Google Agenda.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "dev": "npx wrangler pages dev web"
+  }
+}

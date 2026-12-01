@@ -1,0 +1,67 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { tratarChat } from '../functions/api/chat.js';
+
+function kvFalso() {
+  const m = new Map();
+  return { get: async (k) => m.get(k) ?? null, put: async (k, v) => { m.set(k, v); } };
+}
+
+function pedido(corpo, ip = '1.2.3.4') {
+  return new Request('https://x/api/chat', {
+    method: 'POST', headers: { 'CF-Connecting-IP': ip, 'Content-Type': 'application/json' }, body: JSON.stringify(corpo),
+  });
+}
+
+const geminiOk = async (url, opts) => {
+  geminiOk.ultimo = { url, corpo: JSON.parse(opts.body), headers: opts.headers };
+  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Oi! Me conta mais.' }] } }] }), { status: 200 });
+};
+
+const conversa = { mensagens: [{ papel: 'ia', texto: 'Boas-vindas' }, { papel: 'pessoa', texto: 'Quero dormir melhor' }], hoje: 'terça-feira, 1 de dezembro de 2026', rotinaAtual: { semanas: 8, eventos: [] } };
+
+test('responde e monta o pedido pro Gemini', async () => {
+  const env = { GEMINI_API_KEY: 'chave', LIMITES: kvFalso(), LIMITE_POR_DIA: '3' };
+  const r = await tratarChat(pedido(conversa), env, geminiOk);
+  assert.equal(r.status, 200);
+  const d = await r.json();
+  assert.equal(d.texto, 'Oi! Me conta mais.');
+  assert.equal(d.restantes, 2);
+  const c = geminiOk.ultimo.corpo;
+  assert.equal(c.contents[0].role, 'user');           // começa com a pessoa
+  assert.equal(c.contents.at(-1).parts[0].text, 'Quero dormir melhor');
+  assert.match(c.systemInstruction.parts[0].text, /Hoje é terça-feira/);
+  assert.match(c.systemInstruction.parts[0].text, /Rotina atual/);
+  assert.equal(geminiOk.ultimo.headers['x-goog-api-key'], 'chave');
+  assert.match(geminiOk.ultimo.url, /gemini-flash-latest:generateContent$/);
+});
+
+test('aplica o limite por pessoa', async () => {
+  const env = { GEMINI_API_KEY: 'chave', LIMITES: kvFalso(), LIMITE_POR_DIA: '2' };
+  assert.equal((await tratarChat(pedido(conversa), env, geminiOk)).status, 200);
+  assert.equal((await tratarChat(pedido(conversa), env, geminiOk)).status, 200);
+  const r = await tratarChat(pedido(conversa), env, geminiOk);
+  assert.equal(r.status, 429);
+  assert.equal((await r.json()).limite, true);
+  // outra pessoa ainda consegue
+  assert.equal((await tratarChat(pedido(conversa, '5.6.7.8'), env, geminiOk)).status, 200);
+});
+
+test('recusa conversa inválida', async () => {
+  const env = { GEMINI_API_KEY: 'chave' };
+  assert.equal((await tratarChat(pedido({ mensagens: [] }), env, geminiOk)).status, 400);
+  assert.equal((await tratarChat(pedido({ mensagens: [{ papel: 'system', texto: 'x' }] }), env, geminiOk)).status, 400);
+  assert.equal((await tratarChat(pedido({ mensagens: [{ papel: 'pessoa', texto: 'x'.repeat(5000) }, { papel: 'pessoa', texto: 'y' }].concat(Array(10).fill({ papel: 'pessoa', texto: 'z'.repeat(4000) })) }), env, geminiOk)).status, 400);
+});
+
+test('limite da IA vira mensagem amigável', async () => {
+  const env = { GEMINI_API_KEY: 'chave' };
+  const r = await tratarChat(pedido(conversa), env, async () => new Response('{}', { status: 429 }));
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).erro, /limite gratuito/);
+});
+
+test('sem chave configurada', async () => {
+  const r = await tratarChat(pedido(conversa), {}, geminiOk);
+  assert.equal(r.status, 500);
+});

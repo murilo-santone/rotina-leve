@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Rotina Leve</title>
+  <meta name="description" content="Converse com uma IA, monte uma rotina realista e receba os avisos no seu Google Agenda. Grátis e de código aberto.">
+  <meta name="theme-color" content="#2f6b55">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232f6b55'/%3E%3Cpath d='M9 17l5 5 9-11' stroke='white' stroke-width='3.5' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="config.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header class="topo">
+    <div class="marca">
+      <span class="logo" aria-hidden="true">✓</span>
+      <div>
+        <h1>Rotina Leve</h1>
+        <p>Converse, monte sua semana e receba os avisos no celular.</p>
+      </div>
+    </div>
+  </header>
+
+  <nav class="abas" role="tablist" aria-label="Seções">
+    <button role="tab" id="aba-chat" aria-selected="true" aria-controls="painel-chat">Conversa</button>
+    <button role="tab" id="aba-semana" aria-selected="false" aria-controls="painel-semana">Minha semana <span id="selo-semana" class="selo" hidden></span></button>
+  </nav>
+
+  <main class="layout">
+    <section id="painel-chat" class="painel" role="tabpanel" aria-labelledby="aba-chat">
+      <div id="mensagens" class="mensagens" aria-live="polite"></div>
+      <form id="form-chat" class="form-chat">
+        <textarea id="entrada" rows="1" placeholder="Escreva aqui…" aria-label="Sua mensagem" maxlength="4000" required></textarea>
+        <button type="submit" id="btn-enviar" aria-label="Enviar">Enviar</button>
+      </form>
+      <p id="info-limite" class="info-limite"></p>
+    </section>
+
+    <section id="painel-semana" class="painel" role="tabpanel" aria-labelledby="aba-semana">
+      <div class="cabecalho-semana">
+        <h2>Minha semana</h2>
+        <p id="resumo-semana" class="sutil">Converse com a IA e sua semana aparece aqui.</p>
+      </div>
+
+      <div id="alertas" class="alertas"></div>
+      <div id="semana" class="semana"></div>
+
+      <details id="caixa-adicionar" class="adicionar">
+        <summary>+ Adicionar atividade (sem IA)</summary>
+        <form id="form-atividade" class="form-atividade">
+          <label>Nome<input name="titulo" required maxlength="80" placeholder="Ex.: Caminhada"></label>
+          <label>Tipo
+            <select name="tipo" id="select-tipo"></select>
+          </label>
+          <fieldset class="dias">
+            <legend>Dias</legend>
+            <div id="checks-dias"></div>
+          </fieldset>
+          <div class="linha">
+            <label>Começa<input type="time" name="inicio" required></label>
+            <label>Termina<input type="time" name="fim" required></label>
+          </div>
+          <label>Aviso
+            <select name="lembrete">
+              <option value="">Sem aviso</option>
+              <option value="0">Na hora</option>
+              <option value="5" selected>5 min antes</option>
+              <option value="10">10 min antes</option>
+              <option value="15">15 min antes</option>
+              <option value="30">30 min antes</option>
+            </select>
+          </label>
+          <label>Dica (opcional)<input name="nota" maxlength="300"></label>
+          <button type="submit">Adicionar</button>
+        </form>
+      </details>
+
+      <div class="acoes-agenda">
+        <button id="btn-agenda" class="primario" disabled>Mandar pra minha agenda</button>
+        <p id="status-agenda" class="status" role="status"></p>
+        <p class="sutil pequeno">A rotina vai para uma agenda separada chamada <strong>Minha Rotina</strong> no seu Google Agenda e se repete por <span id="num-semanas">8</span> semanas. O site não vê seus outros compromissos.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="rodape">
+    <button id="btn-recomecar" class="link">Recomeçar do zero</button>
+    <span>·</span>
+    <a href="privacidade.html">Privacidade</a>
+    <span>·</span>
+    <a id="link-codigo" href="#" target="_blank" rel="noopener">Código aberto</a>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,166 @@
+// Lógica pura da rotina: ler o bloco da IA, validar e gerar eventos do Google Agenda.
+// Sem dependências; funciona no navegador e no Node (testes).
+
+export const DIAS = ['seg', 'ter', 'qua', 'qui', 'sex', 'sab', 'dom'];
+
+export const NOMES_DIAS = {
+  seg: 'Segunda', ter: 'Terça', qua: 'Quarta', qui: 'Quinta', sex: 'Sexta', sab: 'Sábado', dom: 'Domingo',
+};
+
+// Índice JS (Date.getUTCDay): 0 = domingo
+const INDICE_DIA = { dom: 0, seg: 1, ter: 2, qua: 3, qui: 4, sex: 5, sab: 6 };
+const BYDAY = { dom: 'SU', seg: 'MO', ter: 'TU', qua: 'WE', qui: 'TH', sex: 'FR', sab: 'SA' };
+
+// cor: cor no site; google: colorId de evento do Google Agenda
+export const TIPOS = {
+  foco: { nome: 'Foco', google: '9' },
+  minimo: { nome: 'Mínimo do dia', google: '5' },
+  saude: { nome: 'Saúde', google: '10' },
+  estudo: { nome: 'Estudo / idioma', google: '7' },
+  revisao: { nome: 'Revisão semanal', google: '3' },
+  desligar: { nome: 'Desligar', google: '8' },
+  compromisso: { nome: 'Compromisso', google: '2' },
+  outro: { nome: 'Outro', google: '1' },
+};
+
+export const NOME_AGENDA = 'Minha Rotina';
+export const MAX_AVISOS_DIA = 4;
+
+const BLOCO = /```rotina\s*([\s\S]*?)```/i;
+
+/** Separa o texto da conversa do bloco ```rotina```. */
+export function extrairBlocoRotina(texto) {
+  const m = BLOCO.exec(texto || '');
+  if (!m) return { textoLimpo: (texto || '').trim(), dados: null, erroJson: false };
+  const textoLimpo = (texto.slice(0, m.index) + texto.slice(m.index + m[0].length)).trim();
+  try {
+    return { textoLimpo, dados: JSON.parse(m[1]), erroJson: false };
+  } catch {
+    return { textoLimpo, dados: null, erroJson: true };
+  }
+}
+
+function normalizarDia(d) {
+  if (typeof d !== 'string') return null;
+  const k = d.normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().slice(0, 3);
+  return INDICE_DIA[k] !== undefined ? k : null;
+}
+
+function normalizarHora(h) {
+  if (typeof h !== 'string') return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(h.trim());
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh > 23 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${m[2]}`;
+}
+
+export function minutos(hhmm) {
+  const [h, m] = hhmm.split(':').map(Number);
+  return h * 60 + m;
+}
+
+/** Valida e normaliza uma rotina. Eventos inválidos são descartados e listados em `erros`. */
+export function validarRotina(dados) {
+  const erros = [];
+  if (!dados || typeof dados !== 'object' || !Array.isArray(dados.eventos)) {
+    return { rotina: null, erros: ['A rotina veio sem a lista de eventos.'] };
+  }
+  const semanasNum = Math.round(Number(dados.semanas));
+  const semanas = Number.isFinite(semanasNum) && semanasNum >= 1 && semanasNum <= 26 ? semanasNum : 8;
+
+  const eventos = [];
+  dados.eventos.slice(0, 80).forEach((e, i) => {
+    const titulo = typeof e?.titulo === 'string' ? e.titulo.trim().slice(0, 80) : '';
+    const dias = [...new Set((Array.isArray(e?.dias) ? e.dias : []).map(normalizarDia).filter(Boolean))]
+      .sort((a, b) => DIAS.indexOf(a) - DIAS.indexOf(b));
+    const inicio = normalizarHora(e?.inicio);
+    const fim = normalizarHora(e?.fim);
+    if (!titulo || dias.length === 0 || !inicio || !fim || inicio === fim) {
+      erros.push(`Atividade ${i + 1}${titulo ? ` ("${titulo}")` : ''} ignorada: faltou nome, dia ou horário válido.`);
+      return;
+    }
+    const tipo = TIPOS[e?.tipo] ? e.tipo : 'outro';
+    let lembrete = null;
+    if (e?.lembrete !== null && e?.lembrete !== undefined && e?.lembrete !== false) {
+      const n = Math.round(Number(e.lembrete));
+      if (Number.isFinite(n) && n >= 0 && n <= 120) lembrete = n;
+    }
+    const nota = typeof e?.nota === 'string' ? e.nota.trim().slice(0, 300) : '';
+    eventos.push({ titulo, tipo, dias, inicio, fim, lembrete, nota });
+  });
+
+  if (dados.eventos.length > 80) erros.push('Só as 80 primeiras atividades foram usadas.');
+  return { rotina: { semanas, eventos }, erros };
+}
+
+/** Eventos de um dia, em ordem de horário. */
+export function eventosDoDia(rotina, dia) {
+  return (rotina?.eventos || [])
+    .filter((e) => e.dias.includes(dia))
+    .sort((a, b) => minutos(a.inicio) - minutos(b.inicio));
+}
+
+/** Quantos avisos cada dia tem. */
+export function avisosPorDia(rotina) {
+  const r = {};
+  for (const d of DIAS) r[d] = eventosDoDia(rotina, d).filter((e) => e.lembrete !== null).length;
+  return r;
+}
+
+// ---------- datas (tudo em "data de calendário", sem fuso) ----------
+
+function parseData(ymd) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d));
+}
+
+function formatarData(dt) {
+  return dt.toISOString().slice(0, 10);
+}
+
+function somarDias(ymd, n) {
+  const dt = parseData(ymd);
+  dt.setUTCDate(dt.getUTCDate() + n);
+  return formatarData(dt);
+}
+
+/** Data local de hoje (YYYY-MM-DD) no navegador. */
+export function hojeLocal(agora = new Date()) {
+  const y = agora.getFullYear();
+  const m = String(agora.getMonth() + 1).padStart(2, '0');
+  const d = String(agora.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+/**
+ * Converte a rotina em eventos da API do Google Agenda (eventos recorrentes).
+ * Cada atividade começa no primeiro dia válido a partir de `hoje` e se repete
+ * semanalmente por `rotina.semanas` semanas.
+ */
+export function montarEventosGoogle(rotina, { hoje, timeZone }) {
+  const diaHoje = parseData(hoje).getUTCDay();
+  return rotina.eventos.map((e) => {
+    const indices = e.dias.map((d) => INDICE_DIA[d]);
+    let desloc = 0;
+    while (!indices.includes((diaHoje + desloc) % 7)) desloc++;
+    const dataInicio = somarDias(hoje, desloc);
+    const viraDia = minutos(e.fim) <= minutos(e.inicio);
+    const dataFim = viraDia ? somarDias(dataInicio, 1) : dataInicio;
+    const byday = e.dias.map((d) => BYDAY[d]).join(',');
+    const descricao = [e.nota, 'Criado pelo Rotina Leve.'].filter(Boolean).join('\n\n');
+    return {
+      summary: e.titulo,
+      description: descricao,
+      colorId: TIPOS[e.tipo].google,
+      start: { dateTime: `${dataInicio}T${e.inicio}:00`, timeZone },
+      end: { dateTime: `${dataFim}T${e.fim}:00`, timeZone },
+      recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${byday};COUNT=${rotina.semanas * e.dias.length}`],
+      reminders: {
+        useDefault: false,
+        overrides: e.lembrete === null ? [] : [{ method: 'popup', minutes: e.lembrete }],
+      },
+    };
+  });
+}

@@ -1,0 +1,121 @@
+// Conexão com o Google Agenda, direto do navegador (sem servidor).
+// Permissão pedida: calendar.app.created — o site só consegue criar as próprias
+// agendas e mexer nelas. Ele NÃO vê os outros compromissos da pessoa.
+
+import { NOME_AGENDA, montarEventosGoogle } from './rotina.js';
+
+const ESCOPO = 'https://www.googleapis.com/auth/calendar.app.created';
+const API = 'https://www.googleapis.com/calendar/v3';
+const CHAVE_AGENDA = 'rotinaLeve.agendaId';
+
+export function googleDisponivel() {
+  return Boolean(window.google?.accounts?.oauth2);
+}
+
+/** Abre a janela "Entrar com Google" e devolve um token de acesso (vale ~1h). */
+export function pedirAcesso(clientId) {
+  return new Promise((resolve, reject) => {
+    const cliente = window.google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: ESCOPO,
+      callback: (r) => {
+        if (r.error) reject(new Error(r.error_description || r.error));
+        else if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, ESCOPO)) {
+          reject(new Error('Sem a permissão da agenda não dá pra mandar a rotina. Tente de novo e marque a opção da agenda.'));
+        } else resolve(r.access_token);
+      },
+      error_callback: (e) => reject(new Error(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Não foi possível abrir o login do Google.')),
+    });
+    cliente.requestAccessToken();
+  });
+}
+
+async function chamar(token, caminho, opcoes = {}) {
+  const resp = await fetch(`${API}${caminho}`, {
+    ...opcoes,
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json', ...(opcoes.headers || {}) },
+  });
+  if (resp.status === 204) return null;
+  const dados = await resp.json().catch(() => null);
+  if (!resp.ok) {
+    const erro = new Error(dados?.error?.message || `Erro ${resp.status} no Google Agenda`);
+    erro.status = resp.status;
+    throw erro;
+  }
+  return dados;
+}
+
+function lerLocal(chave) {
+  try { return localStorage.getItem(chave); } catch { return null; }
+}
+function gravarLocal(chave, valor) {
+  try { localStorage.setItem(chave, valor); } catch { /* sem armazenamento: tudo bem */ }
+}
+
+/** Acha a agenda "Minha Rotina" criada antes por este site, ou cria uma nova. */
+async function obterAgenda(token, timeZone) {
+  const salvo = lerLocal(CHAVE_AGENDA);
+  if (salvo) {
+    try {
+      await chamar(token, `/calendars/${encodeURIComponent(salvo)}`);
+      return salvo;
+    } catch (e) {
+      if (e.status !== 404 && e.status !== 403) throw e;
+    }
+  }
+  // Outro aparelho ou navegador: procura uma agenda com o mesmo nome criada pelo site.
+  try {
+    const lista = await chamar(token, '/users/me/calendarList?maxResults=250');
+    const achada = (lista?.items || []).find((c) => c.summary === NOME_AGENDA && c.accessRole === 'owner');
+    if (achada) {
+      gravarLocal(CHAVE_AGENDA, achada.id);
+      return achada.id;
+    }
+  } catch { /* a permissão pode não incluir a lista; segue e cria */ }
+
+  const nova = await chamar(token, '/calendars', {
+    method: 'POST',
+    body: JSON.stringify({ summary: NOME_AGENDA, description: 'Rotina criada pelo Rotina Leve.', timeZone }),
+  });
+  gravarLocal(CHAVE_AGENDA, nova.id);
+  return nova.id;
+}
+
+async function apagarEventos(token, agendaId, aoProgredir) {
+  let pagina;
+  const ids = [];
+  do {
+    const q = new URLSearchParams({ maxResults: '250', showDeleted: 'false' });
+    if (pagina) q.set('pageToken', pagina);
+    const r = await chamar(token, `/calendars/${encodeURIComponent(agendaId)}/events?${q}`);
+    for (const ev of r?.items || []) ids.push(ev.id);
+    pagina = r?.nextPageToken;
+  } while (pagina);
+  for (let i = 0; i < ids.length; i++) {
+    aoProgredir?.(`Limpando a rotina antiga (${i + 1}/${ids.length})…`);
+    try {
+      await chamar(token, `/calendars/${encodeURIComponent(agendaId)}/events/${encodeURIComponent(ids[i])}`, { method: 'DELETE' });
+    } catch (e) {
+      if (e.status !== 404 && e.status !== 410) throw e;
+    }
+  }
+}
+
+/**
+ * Manda a rotina pra agenda "Minha Rotina": apaga o que o site colocou antes
+ * e cria os eventos de novo. Os outros calendários da pessoa não são tocados.
+ */
+export async function enviarRotina(token, rotina, { hoje, timeZone, aoProgredir }) {
+  aoProgredir?.('Preparando a agenda "Minha Rotina"…');
+  const agendaId = await obterAgenda(token, timeZone);
+  await apagarEventos(token, agendaId, aoProgredir);
+  const eventos = montarEventosGoogle(rotina, { hoje, timeZone });
+  for (let i = 0; i < eventos.length; i++) {
+    aoProgredir?.(`Criando atividades (${i + 1}/${eventos.length})…`);
+    await chamar(token, `/calendars/${encodeURIComponent(agendaId)}/events`, {
+      method: 'POST',
+      body: JSON.stringify(eventos[i]),
+    });
+  }
+  return { agendaId, total: eventos.length };
+}

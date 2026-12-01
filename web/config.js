@@ -1,0 +1,9 @@
+// Configuração pública do site (nada aqui é segredo).
+window.ROTINA_CONFIG = {
+  // ID do cliente OAuth do Google (Google Cloud → APIs e serviços → Credenciais).
+  // Ex.: '1234567890-abc.apps.googleusercontent.com'
+  googleClientId: '',
+
+  // Link do repositório no GitHub (aparece no rodapé).
+  repositorio: '',
+};

@@ -1,0 +1,408 @@
+import {
+  DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA,
+  extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal,
+} from './rotina.js';
+import { googleDisponivel, pedirAcesso, enviarRotina } from './google.js';
+
+const CONFIG = window.ROTINA_CONFIG || {};
+const CHAVE_ESTADO = 'rotinaLeve.estado';
+const HISTORICO_ENVIADO = 30;
+
+const BOAS_VINDAS = `Oi! Eu vou te ajudar a montar uma rotina leve, que caiba na sua vida de verdade, e depois colocar ela no seu Google Agenda com avisos no celular.
+
+Pra começar: **o que você quer melhorar** hoje? Pode ser estudo, saúde, sono, um projeto, renda extra... E **por quê** isso é importante pra você?`;
+
+// ---------- estado (fica só no navegador da pessoa) ----------
+
+let estado = carregar();
+
+function carregar() {
+  try {
+    const bruto = localStorage.getItem(CHAVE_ESTADO);
+    if (bruto) {
+      const e = JSON.parse(bruto);
+      if (Array.isArray(e.mensagens)) return { mensagens: e.mensagens, rotina: e.rotina || null, enviada: Boolean(e.enviada) };
+    }
+  } catch { /* começa do zero */ }
+  return { mensagens: [{ papel: 'ia', texto: BOAS_VINDAS }], rotina: null, enviada: false };
+}
+
+function salvar() {
+  try { localStorage.setItem(CHAVE_ESTADO, JSON.stringify(estado)); } catch { /* sem armazenamento */ }
+}
+
+// ---------- elementos ----------
+
+const $ = (id) => document.getElementById(id);
+const el = {
+  mensagens: $('mensagens'), form: $('form-chat'), entrada: $('entrada'), enviar: $('btn-enviar'),
+  infoLimite: $('info-limite'), semana: $('semana'), resumo: $('resumo-semana'), alertas: $('alertas'),
+  btnAgenda: $('btn-agenda'), status: $('status-agenda'), selo: $('selo-semana'), numSemanas: $('num-semanas'),
+  formAtividade: $('form-atividade'), caixaAdicionar: $('caixa-adicionar'),
+};
+
+// ---------- texto simples com **negrito** e listas ----------
+
+function escapar(s) {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function formatar(texto) {
+  const linhas = escapar(texto).split('\n');
+  let html = '';
+  let emLista = false;
+  for (const linha of linhas) {
+    const item = /^\s*(?:[-*•]|\d+[.)])\s+(.*)$/.exec(linha);
+    if (item) {
+      if (!emLista) { html += '<ul>'; emLista = true; }
+      html += `<li>${inline(item[1])}</li>`;
+      continue;
+    }
+    if (emLista) { html += '</ul>'; emLista = false; }
+    if (linha.trim() === '') html += '<div class="espaco"></div>';
+    else if (/^#{1,4}\s+/.test(linha)) html += `<p><strong>${inline(linha.replace(/^#{1,4}\s+/, ''))}</strong></p>`;
+    else html += `<p>${inline(linha)}</p>`;
+  }
+  if (emLista) html += '</ul>';
+  return html;
+}
+
+function inline(s) {
+  return s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*(?!\s)(.+?)\*(?!\*)/g, '$1<em>$2</em>');
+}
+
+// ---------- chat ----------
+
+function desenharMensagens() {
+  el.mensagens.innerHTML = '';
+  for (const m of estado.mensagens) {
+    const div = document.createElement('div');
+    div.className = `msg ${m.papel === 'pessoa' ? 'msg-pessoa' : 'msg-ia'}`;
+    if (m.papel === 'ia') {
+      const { textoLimpo, dados, erroJson } = extrairBlocoRotina(m.texto);
+      div.innerHTML = formatar(textoLimpo);
+      if (dados || erroJson) {
+        const nota = document.createElement('button');
+        nota.type = 'button';
+        nota.className = 'nota-rotina';
+        nota.textContent = erroJson ? '⚠️ A rotina veio com defeito. Peça pra IA mandar de novo.' : '📅 Semana atualizada. Toque pra ver.';
+        if (!erroJson) nota.addEventListener('click', () => mostrarAba('semana'));
+        div.appendChild(nota);
+      }
+    } else {
+      div.textContent = m.texto;
+    }
+    el.mensagens.appendChild(div);
+  }
+  el.mensagens.scrollTop = el.mensagens.scrollHeight;
+}
+
+function mostrarDigitando(ligado) {
+  let d = document.getElementById('digitando');
+  if (ligado && !d) {
+    d = document.createElement('div');
+    d.id = 'digitando';
+    d.className = 'msg msg-ia digitando';
+    d.innerHTML = '<span></span><span></span><span></span>';
+    d.setAttribute('aria-label', 'A IA está escrevendo');
+    el.mensagens.appendChild(d);
+    el.mensagens.scrollTop = el.mensagens.scrollHeight;
+  } else if (!ligado && d) d.remove();
+}
+
+function erroNoChat(texto) {
+  const div = document.createElement('div');
+  div.className = 'msg msg-erro';
+  div.textContent = texto;
+  el.mensagens.appendChild(div);
+  el.mensagens.scrollTop = el.mensagens.scrollHeight;
+}
+
+async function enviarMensagem(texto) {
+  estado.mensagens.push({ papel: 'pessoa', texto });
+  salvar();
+  desenharMensagens();
+  el.enviar.disabled = true;
+  el.entrada.disabled = true;
+  mostrarDigitando(true);
+
+  const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  try {
+    const resp = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, hoje }),
+    });
+    const dados = await resp.json().catch(() => ({}));
+    mostrarDigitando(false);
+    if (!resp.ok) {
+      // A mensagem não foi respondida: devolve pra caixa de texto pra tentar de novo.
+      estado.mensagens.pop();
+      salvar();
+      desenharMensagens();
+      el.entrada.value = texto;
+      erroNoChat(dados.erro || 'Algo deu errado. Tente de novo.');
+      if (dados.limite) atualizarLimite(dados.restantes ?? 0);
+      return;
+    }
+    estado.mensagens.push({ papel: 'ia', texto: dados.texto });
+    aplicarRotinaDaResposta(dados.texto);
+    salvar();
+    desenharMensagens();
+    atualizarLimite(dados.restantes);
+  } catch {
+    mostrarDigitando(false);
+    estado.mensagens.pop();
+    salvar();
+    desenharMensagens();
+    el.entrada.value = texto;
+    erroNoChat('Sem conexão com o servidor. Confira sua internet e tente de novo.');
+  } finally {
+    el.enviar.disabled = false;
+    el.entrada.disabled = false;
+    el.entrada.focus();
+    ajustarAltura();
+  }
+}
+
+function aplicarRotinaDaResposta(texto) {
+  const { dados } = extrairBlocoRotina(texto);
+  if (!dados) return;
+  const { rotina, erros } = validarRotina(dados);
+  if (!rotina) return;
+  estado.rotina = rotina;
+  estado.enviada = false;
+  desenharSemana(erros);
+  el.selo.hidden = false;
+  el.selo.textContent = 'nova';
+}
+
+function atualizarLimite(restantes) {
+  if (restantes === null || restantes === undefined) { el.infoLimite.textContent = ''; return; }
+  el.infoLimite.textContent = restantes === 0
+    ? 'Acabaram as mensagens de hoje. Amanhã tem mais!'
+    : `Você ainda tem ${restantes} mensage${restantes === 1 ? 'm' : 'ns'} hoje.`;
+}
+
+function ajustarAltura() {
+  el.entrada.style.height = 'auto';
+  el.entrada.style.height = `${Math.min(el.entrada.scrollHeight, 160)}px`;
+}
+
+// ---------- semana ----------
+
+function desenharSemana(erros = []) {
+  const r = estado.rotina;
+  el.semana.innerHTML = '';
+  el.alertas.innerHTML = '';
+
+  for (const erro of erros) adicionarAlerta(erro);
+
+  if (!r || r.eventos.length === 0) {
+    el.resumo.textContent = 'Converse com a IA e sua semana aparece aqui.';
+    el.btnAgenda.disabled = true;
+    return;
+  }
+
+  el.numSemanas.textContent = r.semanas;
+  const total = r.eventos.reduce((s, e) => s + e.dias.length, 0);
+  el.resumo.textContent = `${r.eventos.length} atividade${r.eventos.length === 1 ? '' : 's'}, ${total} bloco${total === 1 ? '' : 's'} por semana.`;
+
+  const avisos = avisosPorDia(r);
+  const cheios = DIAS.filter((d) => avisos[d] > MAX_AVISOS_DIA).map((d) => NOMES_DIAS[d]);
+  if (cheios.length) {
+    adicionarAlerta(`Muitos avisos em: ${cheios.join(', ')}. Mais de ${MAX_AVISOS_DIA} por dia costuma cansar e a gente passa a ignorar.`);
+  }
+
+  for (const dia of DIAS) {
+    const lista = eventosDoDia(r, dia);
+    const card = document.createElement('article');
+    card.className = 'dia';
+    const titulo = document.createElement('h3');
+    titulo.textContent = NOMES_DIAS[dia];
+    card.appendChild(titulo);
+    if (lista.length === 0) {
+      const vazio = document.createElement('p');
+      vazio.className = 'sutil pequeno';
+      vazio.textContent = 'Dia livre.';
+      card.appendChild(vazio);
+    }
+    for (const e of lista) card.appendChild(cartaoAtividade(e, dia));
+    el.semana.appendChild(card);
+  }
+
+  el.btnAgenda.disabled = false;
+  el.btnAgenda.textContent = estado.enviada ? 'Atualizar minha agenda' : 'Mandar pra minha agenda';
+}
+
+function cartaoAtividade(e, dia) {
+  const item = document.createElement('div');
+  item.className = `atividade tipo-${e.tipo}`;
+  const hora = document.createElement('span');
+  hora.className = 'hora';
+  hora.textContent = `${e.inicio}–${e.fim}`;
+  const corpo = document.createElement('div');
+  corpo.className = 'corpo';
+  const nome = document.createElement('strong');
+  nome.textContent = e.titulo;
+  const meta = document.createElement('span');
+  meta.className = 'meta';
+  meta.textContent = `${TIPOS[e.tipo].nome}${e.lembrete === null ? '' : ` · 🔔 ${e.lembrete === 0 ? 'na hora' : `${e.lembrete} min antes`}`}`;
+  corpo.append(nome, meta);
+  if (e.nota) {
+    const nota = document.createElement('span');
+    nota.className = 'nota';
+    nota.textContent = e.nota;
+    corpo.appendChild(nota);
+  }
+  const remover = document.createElement('button');
+  remover.type = 'button';
+  remover.className = 'remover';
+  remover.setAttribute('aria-label', `Tirar "${e.titulo}" de ${NOMES_DIAS[dia]}`);
+  remover.textContent = '×';
+  remover.addEventListener('click', () => removerDoDia(e, dia));
+  item.append(hora, corpo, remover);
+  return item;
+}
+
+function removerDoDia(evento, dia) {
+  evento.dias = evento.dias.filter((d) => d !== dia);
+  if (evento.dias.length === 0) estado.rotina.eventos = estado.rotina.eventos.filter((e) => e !== evento);
+  estado.enviada = false;
+  salvar();
+  desenharSemana();
+}
+
+function adicionarAlerta(texto) {
+  const p = document.createElement('p');
+  p.className = 'alerta';
+  p.textContent = texto;
+  el.alertas.appendChild(p);
+}
+
+function prepararFormulario() {
+  const select = $('select-tipo');
+  for (const [chave, t] of Object.entries(TIPOS)) {
+    const o = document.createElement('option');
+    o.value = chave;
+    o.textContent = t.nome;
+    select.appendChild(o);
+  }
+  const checks = $('checks-dias');
+  for (const d of DIAS) {
+    const label = document.createElement('label');
+    label.className = 'check-dia';
+    label.innerHTML = `<input type="checkbox" name="dias" value="${d}"><span>${NOMES_DIAS[d].slice(0, 3)}</span>`;
+    checks.appendChild(label);
+  }
+  el.formAtividade.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const f = new FormData(el.formAtividade);
+    const dias = f.getAll('dias');
+    if (dias.length === 0) { adicionarAlerta('Escolha pelo menos um dia.'); return; }
+    const novo = {
+      titulo: f.get('titulo'), tipo: f.get('tipo'), dias, inicio: f.get('inicio'), fim: f.get('fim'),
+      lembrete: f.get('lembrete') === '' ? null : Number(f.get('lembrete')), nota: f.get('nota'),
+    };
+    const base = estado.rotina || { semanas: 8, eventos: [] };
+    const { rotina, erros } = validarRotina({ semanas: base.semanas, eventos: [...base.eventos, novo] });
+    if (erros.length) { desenharSemana(erros); return; }
+    estado.rotina = rotina;
+    estado.enviada = false;
+    salvar();
+    el.formAtividade.reset();
+    el.caixaAdicionar.open = false;
+    desenharSemana();
+  });
+}
+
+// ---------- Google Agenda ----------
+
+async function mandarParaAgenda() {
+  el.status.className = 'status';
+  if (!CONFIG.googleClientId) {
+    mostrarStatus('Este site ainda não foi ligado ao Google (falta o googleClientId no config.js).', 'erro');
+    return;
+  }
+  if (!googleDisponivel()) {
+    mostrarStatus('O login do Google ainda está carregando (ou foi bloqueado pelo navegador). Tente de novo em alguns segundos.', 'erro');
+    return;
+  }
+  el.btnAgenda.disabled = true;
+  try {
+    mostrarStatus('Abrindo o login do Google…');
+    const token = await pedirAcesso(CONFIG.googleClientId);
+    const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
+    const { total } = await enviarRotina(token, estado.rotina, {
+      hoje: hojeLocal(), timeZone, aoProgredir: (t) => mostrarStatus(t),
+    });
+    estado.enviada = true;
+    salvar();
+    mostrarStatus(`Pronto! ${total} atividade${total === 1 ? '' : 's'} na agenda "Minha Rotina". Abra o Google Agenda no celular pra conferir — os avisos já estão ligados.`, 'ok');
+    el.btnAgenda.textContent = 'Atualizar minha agenda';
+  } catch (e) {
+    mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
+  } finally {
+    el.btnAgenda.disabled = !estado.rotina?.eventos.length;
+  }
+}
+
+function mostrarStatus(texto, tipo = '') {
+  el.status.textContent = texto;
+  el.status.className = `status ${tipo}`;
+}
+
+// ---------- abas (celular) ----------
+
+function mostrarAba(qual) {
+  document.body.dataset.aba = qual;
+  $('aba-chat').setAttribute('aria-selected', String(qual === 'chat'));
+  $('aba-semana').setAttribute('aria-selected', String(qual === 'semana'));
+  if (qual === 'semana') el.selo.hidden = true;
+}
+
+// ---------- início ----------
+
+function iniciar() {
+  prepararFormulario();
+  desenharMensagens();
+  desenharSemana();
+  mostrarAba('chat');
+
+  if (CONFIG.repositorio) $('link-codigo').href = CONFIG.repositorio;
+  else $('link-codigo').removeAttribute('href');
+
+  $('aba-chat').addEventListener('click', () => mostrarAba('chat'));
+  $('aba-semana').addEventListener('click', () => mostrarAba('semana'));
+  el.btnAgenda.addEventListener('click', mandarParaAgenda);
+
+  el.form.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const texto = el.entrada.value.trim();
+    if (!texto) return;
+    el.entrada.value = '';
+    ajustarAltura();
+    enviarMensagem(texto);
+  });
+  el.entrada.addEventListener('input', ajustarAltura);
+  el.entrada.addEventListener('keydown', (ev) => {
+    // Enter envia no computador; no celular o Enter quebra linha.
+    if (ev.key === 'Enter' && !ev.shiftKey && window.matchMedia('(pointer: fine)').matches) {
+      ev.preventDefault();
+      el.form.requestSubmit();
+    }
+  });
+
+  $('btn-recomecar').addEventListener('click', () => {
+    if (!confirm('Apagar a conversa e a semana deste aparelho? (O que já foi pro Google Agenda continua lá.)')) return;
+    estado = { mensagens: [{ papel: 'ia', texto: BOAS_VINDAS }], rotina: null, enviada: false };
+    salvar();
+    desenharMensagens();
+    desenharSemana();
+    atualizarLimite(null);
+    mostrarStatus('');
+    mostrarAba('chat');
+  });
+}
+
+iniciar();

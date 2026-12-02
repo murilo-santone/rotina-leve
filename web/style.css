@@ -251,6 +251,7 @@ body[data-aba="semana"] #painel-semana { display: flex; }
 }
 .primario:disabled { opacity: .45; cursor: default; }
 .status { margin: 0; font-size: .92rem; }
+.acoes-agenda .link { justify-self: start; color: var(--texto-sutil); }
 .status:empty { display: none; }
 .status.ok { color: var(--ok); background: var(--ok-fundo); padding: 10px 12px; border-radius: 10px; }
 .status.erro { color: var(--erro); background: var(--erro-fundo); padding: 10px 12px; border-radius: 10px; }

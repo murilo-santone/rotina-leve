@@ -54,8 +54,8 @@ function gravarLocal(chave, valor) {
   try { localStorage.setItem(chave, valor); } catch { /* sem armazenamento: tudo bem */ }
 }
 
-/** Acha a agenda "Minha Rotina" criada antes por este site, ou cria uma nova. */
-async function obterAgenda(token, timeZone) {
+/** Acha a agenda "Minha Rotina" criada antes por este site (ou null). */
+async function acharAgenda(token) {
   const salvo = lerLocal(CHAVE_AGENDA);
   if (salvo) {
     try {
@@ -73,8 +73,14 @@ async function obterAgenda(token, timeZone) {
       gravarLocal(CHAVE_AGENDA, achada.id);
       return achada.id;
     }
-  } catch { /* a permissão pode não incluir a lista; segue e cria */ }
+  } catch { /* a permissão pode não incluir a lista */ }
+  return null;
+}
 
+/** Acha a agenda do site ou cria uma nova. */
+async function obterAgenda(token, timeZone) {
+  const existente = await acharAgenda(token);
+  if (existente) return existente;
   const nova = await chamar(token, '/calendars', {
     method: 'POST',
     body: JSON.stringify({ summary: NOME_AGENDA, description: MARCA, timeZone }),
@@ -120,4 +126,16 @@ export async function enviarRotina(token, rotina, { hoje, timeZone, aoProgredir 
     });
   }
   return { agendaId, total: eventos.length };
+}
+
+/**
+ * Apaga a agenda "Minha Rotina" que este site criou, com todos os eventos dela.
+ * Devolve false se não encontrou nenhuma. Outras agendas nunca são tocadas.
+ */
+export async function removerRotina(token) {
+  const agendaId = await acharAgenda(token);
+  if (!agendaId) return false;
+  await chamar(token, `/calendars/${encodeURIComponent(agendaId)}`, { method: 'DELETE' });
+  try { localStorage.removeItem(CHAVE_AGENDA); } catch { /* ok */ }
+  return true;
 }

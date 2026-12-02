@@ -2,7 +2,7 @@ import {
   DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA,
   extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal,
 } from './rotina.js';
-import { googleDisponivel, pedirAcesso, enviarRotina } from './google.js';
+import { googleDisponivel, pedirAcesso, enviarRotina, removerRotina } from './google.js';
 
 const CONFIG = window.ROTINA_CONFIG || {};
 const CHAVE_ESTADO = 'rotinaLeve.estado';
@@ -318,16 +318,40 @@ function prepararFormulario() {
 
 // ---------- Google Agenda ----------
 
-async function mandarParaAgenda() {
-  el.status.className = 'status';
+function googlePronto() {
   if (!CONFIG.googleClientId) {
     mostrarStatus('Este site ainda não foi ligado ao Google (falta o googleClientId no config.js).', 'erro');
-    return;
+    return false;
   }
   if (!googleDisponivel()) {
     mostrarStatus('O login do Google ainda está carregando (ou foi bloqueado pelo navegador). Tente de novo em alguns segundos.', 'erro');
-    return;
+    return false;
   }
+  return true;
+}
+
+async function tirarDaAgenda() {
+  if (!googlePronto()) return;
+  if (!confirm('Apagar a agenda "Minha Rotina" do seu Google Agenda, com todas as atividades e avisos que o site criou? Seus outros calendários não são tocados.')) return;
+  try {
+    mostrarStatus('Abrindo o login do Google…');
+    const token = await pedirAcesso(CONFIG.googleClientId);
+    mostrarStatus('Apagando a agenda "Minha Rotina"…');
+    const apagou = await removerRotina(token);
+    estado.enviada = false;
+    salvar();
+    desenharSemana();
+    mostrarStatus(apagou
+      ? 'Pronto, a agenda "Minha Rotina" foi apagada. Sua semana continua aqui no site, se quiser mandar de novo.'
+      : 'Não encontrei nenhuma agenda criada pelo site na sua conta. Nada foi apagado.', 'ok');
+  } catch (e) {
+    mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
+  }
+}
+
+async function mandarParaAgenda() {
+  el.status.className = 'status';
+  if (!googlePronto()) return;
   el.btnAgenda.disabled = true;
   try {
     mostrarStatus('Abrindo o login do Google…');
@@ -375,6 +399,7 @@ function iniciar() {
   $('aba-chat').addEventListener('click', () => mostrarAba('chat'));
   $('aba-semana').addEventListener('click', () => mostrarAba('semana'));
   el.btnAgenda.addEventListener('click', mandarParaAgenda);
+  $('btn-remover-agenda').addEventListener('click', tirarDaAgenda);
 
   el.form.addEventListener('submit', (ev) => {
     ev.preventDefault();

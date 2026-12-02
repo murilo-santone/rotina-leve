@@ -16,6 +16,10 @@ Grátis, sem baixar aplicativo e de código aberto.
 
 Os avisos e o widget da tela inicial são os do próprio app Google Agenda.
 
+Pra desistir, é só tocar em **Tirar a rotina da minha agenda**: o site apaga a agenda "Minha Rotina"
+inteira, com tudo que ele criou. Depois, se quiser, tire o acesso do site em
+https://myaccount.google.com/permissions.
+
 ## Como funciona por dentro
 
 ```

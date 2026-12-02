@@ -2,6 +2,7 @@
 // Chamado pelo src/worker.js. Variáveis de ambiente (Cloudflare → Worker → Configurações):
 //   GEMINI_API_KEY   (obrigatória, segredo)  chave do Google AI Studio
 //   GEMINI_MODEL     (opcional)              padrão: gemini-flash-latest
+//   GEMINI_MODELO_RESERVA (opcional)         usado se o principal falhar, padrão gemini-flash-lite-latest
 //   GEMINI_RACIOCINIO(opcional)              nível de raciocínio, padrão low ("" desliga)
 //   LIMITE_POR_DIA   (opcional)              mensagens por pessoa por dia, padrão 40
 //   LIMITE_GLOBAL_DIA(opcional)              mensagens no site todo por dia, padrão 1000
@@ -13,7 +14,9 @@ const MAX_MENSAGENS = 30;        // histórico enviado à IA
 const MAX_CHARS_MENSAGEM = 4000;
 const MAX_CHARS_TOTAL = 40000;
 const MAX_CHARS_ROTINA = 20000;
-const TEMPO_LIMITE_IA_MS = 75000;
+const TEMPO_LIMITE_IA_MS = 60000;
+const ESPERA_NOVA_TENTATIVA_MS = 1200;
+const ERROS_PASSAGEIROS = new Set([429, 500, 502, 503, 504]);
 
 export async function tratarChat(request, env, fetchFn = fetch) {
   if (!env.GEMINI_API_KEY) {
@@ -59,12 +62,13 @@ export async function tratarChat(request, env, fetchFn = fetch) {
 
   const instrucoes = montarInstrucoes(corpo);
   const modelo = env.GEMINI_MODEL || 'gemini-flash-latest';
+  const reserva = env.GEMINI_MODELO_RESERVA ?? 'gemini-flash-lite-latest'; // "" desliga
   const raciocinio = env.GEMINI_RACIOCINIO ?? 'low'; // "" desliga o ajuste
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:streamGenerateContent?alt=sse`;
 
-  const chamar = (comRaciocinio) => {
-    const generationConfig = { temperature: 0.7, maxOutputTokens: 8192 };
+  const chamar = (nomeModelo, comRaciocinio) => {
+    const generationConfig = { maxOutputTokens: 8192 };
     if (comRaciocinio) generationConfig.thinkingConfig = { thinkingLevel: raciocinio };
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(nomeModelo)}:streamGenerateContent?alt=sse`;
     return fetchFn(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
@@ -77,26 +81,53 @@ export async function tratarChat(request, env, fetchFn = fetch) {
     });
   };
 
-  let resp;
-  try {
-    resp = await chamar(Boolean(raciocinio));
-    // Modelos que não aceitam o nível de raciocínio respondem 400: tenta sem ele.
-    if (resp.status === 400 && raciocinio) {
-      const detalhe = await resp.clone().text().catch(() => '');
+  // Uma tentativa num modelo; se ele não aceitar o nível de raciocínio, repete sem.
+  const tentar = async (nomeModelo) => {
+    let r = await chamar(nomeModelo, Boolean(raciocinio));
+    if (r.status === 400 && raciocinio) {
+      const detalhe = await r.clone().text().catch(() => '');
       if (/thinking/i.test(detalhe)) {
-        console.error('[chat] IA recusou thinkingLevel, tentando sem:', modelo, detalhe.slice(0, 300));
-        resp = await chamar(false);
+        console.error('[chat] IA recusou thinkingLevel, tentando sem:', nomeModelo, detalhe.slice(0, 300));
+        r = await chamar(nomeModelo, false);
       }
     }
-  } catch (e) {
-    const demorou = e?.name === 'TimeoutError' || e?.name === 'AbortError';
-    console.error('[chat] falha ao chamar a IA:', e?.name, e?.message);
-    return json({ erro: demorou ? 'A IA demorou demais pra responder. Tente de novo.' : 'Não consegui falar com a IA agora. Tente de novo em instantes.' }, demorou ? 504 : 502);
+    return r;
+  };
+
+  // Erros passageiros do Google (sobrecarga, cota do minuto): tenta de novo e depois o modelo reserva.
+  const plano = [
+    { modelo, espera: 0 },
+    { modelo, espera: ESPERA_NOVA_TENTATIVA_MS },
+    ...(reserva && reserva !== modelo ? [{ modelo: reserva, espera: 0 }] : []),
+  ];
+  let resp = null;
+  let ultimoErro = null;
+  for (const passo of plano) {
+    if (passo.espera) await new Promise((ok) => setTimeout(ok, passo.espera));
+    try {
+      resp = await tentar(passo.modelo);
+    } catch (e) {
+      ultimoErro = e;
+      resp = null;
+      const demorou = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      console.error('[chat] falha ao chamar a IA:', passo.modelo, e?.name, e?.message);
+      if (demorou) break; // já esperamos muito; não vale repetir
+      continue;
+    }
+    if (resp.ok) {
+      if (passo.modelo !== modelo) console.error('[chat] respondido pelo modelo reserva:', passo.modelo);
+      break;
+    }
+    const detalhe = await resp.clone().text().catch(() => '');
+    console.error('[chat] IA respondeu', resp.status, passo.modelo, detalhe.slice(0, 500));
+    if (!ERROS_PASSAGEIROS.has(resp.status)) break;
   }
 
+  if (!resp) {
+    const demorou = ultimoErro?.name === 'TimeoutError' || ultimoErro?.name === 'AbortError';
+    return json({ erro: demorou ? 'A IA demorou demais pra responder. Tente de novo.' : 'Não consegui falar com a IA agora. Tente de novo em instantes.' }, demorou ? 504 : 502);
+  }
   if (!resp.ok) {
-    const detalhe = await resp.text().catch(() => '');
-    console.error('[chat] IA respondeu', resp.status, modelo, detalhe.slice(0, 500));
     if (resp.status === 429) {
       return json({ erro: 'A IA está sem fôlego agora (limite gratuito). Tente de novo em alguns minutos, ou use o formulário em "Minha semana".', limite: true }, 429);
     }

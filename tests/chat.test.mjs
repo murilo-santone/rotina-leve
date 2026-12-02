@@ -113,3 +113,26 @@ test('erro 400 que não é de raciocínio não gera nova tentativa', async () =>
   assert.equal(r.status, 502);
   assert.equal(chamadas, 1);
 });
+
+test('erro passageiro: tenta de novo e depois usa o modelo reserva', async () => {
+  const urls = [];
+  const fetchFn = async (url) => {
+    urls.push(url);
+    if (url.includes('gemini-flash-latest')) return new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 });
+    return new Response(sse('Resposta da reserva.'), { status: 200 });
+  };
+  const r = await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, fetchFn);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'Resposta da reserva.');
+  assert.equal(urls.length, 3);
+  assert.match(urls[2], /gemini-flash-lite-latest/);
+});
+
+test('se tudo falhar, devolve a mensagem padrão', async () => {
+  let n = 0;
+  const fetchFn = async () => { n++; return new Response('{}', { status: 503 }); };
+  const r = await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, fetchFn);
+  assert.equal(r.status, 502);
+  assert.equal(n, 3);
+  assert.match((await r.json()).erro, /não conseguiu responder/);
+});

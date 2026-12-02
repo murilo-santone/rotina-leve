@@ -146,7 +146,7 @@ async function enviarMensagem(texto) {
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
-      signal: AbortSignal.timeout(90000),
+      signal: AbortSignal.timeout(150000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, hoje }),
     });

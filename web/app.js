@@ -5,7 +5,7 @@ import {
 } from './rotina.js';
 import {
   googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina, lerCompromissos, ESCOPO_LEITURA,
-  importarDeOutrasAgendas, ESCOPO_IMPORTAR,
+  importarDeOutrasAgendas, ESCOPO_COMPLETO,
 } from './google.js';
 
 const CONFIG = window.ROTINA_CONFIG || {};
@@ -480,24 +480,20 @@ async function trazerDaAgenda() {
   if (temConteudo(estado.rotina) && !estado.enviada
     && !confirm('A semana que está na tela ainda não foi pra agenda. Trocar ela pela rotina que está no Google Agenda?')) return;
   try {
+    // Uma janela só, direto do toque: a "Minha Rotina" + leitura das outras agendas (só leitura).
     mostrarStatus('Abrindo o login do Google…');
-    const token = await pedirAcesso(CONFIG.googleClientId);
-    mostrarStatus('Lendo a agenda "Minha Rotina"…');
+    const token = await pedirAcesso(CONFIG.googleClientId, ESCOPO_COMPLETO);
+    mostrarStatus('Procurando a agenda "Minha Rotina"…');
     const resultado = await buscarRotina(token);
     if (temConteudo(resultado?.rotina)) {
       // Rotina criada pelo site: continua usando a mesma agenda "Minha Rotina".
       usarRotinaDaAgenda(resultado);
       return;
     }
-    // Não tem "Minha Rotina" do site: procura atividades que se repetem nas outras agendas.
-    if (!confirm('Não achei uma agenda "Minha Rotina" criada por este site.\n\nQuer que eu procure atividades que se repetem toda semana nas suas outras agendas? É só leitura: nada nelas é alterado. Quando você mandar, eu crio a "Minha Rotina" separada.')) {
-      mostrarStatus('');
-      return;
-    }
-    mostrarStatus('Abrindo o login do Google pra ler suas agendas (só leitura)…');
-    const tokenLeitura = await pedirAcesso(CONFIG.googleClientId, ESCOPO_IMPORTAR);
-    mostrarStatus('Procurando sua rotina nas suas agendas…');
-    const importado = await importarDeOutrasAgendas(tokenLeitura);
+    // Não tem "Minha Rotina" do site: procura atividades que se repetem nas outras agendas
+    // (só leitura). Ao mandar, o site cria a "Minha Rotina" nova; as antigas não mudam.
+    mostrarStatus('Procurando sua rotina nas suas agendas (só leitura)…');
+    const importado = await importarDeOutrasAgendas(token);
     if (!temConteudo(importado.rotina)) {
       mostrarStatus('Não encontrei atividades que se repetem toda semana nas suas agendas. Converse com a IA pra montar uma rotina.', 'erro');
       return;

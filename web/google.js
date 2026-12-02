@@ -14,6 +14,9 @@ const ESCOPO = `${ESCOPO_APP} ${ESCOPO_LISTA}`;
 export const ESCOPO_LEITURA = 'https://www.googleapis.com/auth/calendar.events.readonly';
 // Pra procurar a rotina em outras agendas: ler eventos + ver a lista de agendas.
 export const ESCOPO_IMPORTAR = `${ESCOPO_LEITURA} https://www.googleapis.com/auth/calendar.calendarlist.readonly`;
+// Tudo de uma vez: o navegador só abre a janela do Google se ela vier direto de um toque,
+// então quem precisa de mais de uma permissão pede todas juntas, numa janela só.
+export const ESCOPO_COMPLETO = `${ESCOPO} ${ESCOPO_LEITURA}`;
 const API = 'https://www.googleapis.com/calendar/v3';
 const CHAVE_AGENDA = 'rotinaLeve.agendaId';
 // Marca gravada na descrição da agenda: só mexemos em agendas que têm essa marca.
@@ -35,7 +38,11 @@ export function pedirAcesso(clientId, escopo = ESCOPO) {
           reject(new Error('Sem essa permissão do Google não dá pra continuar. Tente de novo e marque a opção da agenda.'));
         } else resolve(r.access_token);
       },
-      error_callback: (e) => reject(new Error(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Não foi possível abrir o login do Google.')),
+      error_callback: (e) => reject(new Error(
+        e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.'
+          : e?.type === 'popup_failed_to_open' ? 'O navegador bloqueou a janela do Google. Permita janelas (pop-ups) para este site e tente de novo.'
+            : 'Não foi possível abrir o login do Google.',
+      )),
     });
     cliente.requestAccessToken();
   });

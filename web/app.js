@@ -374,11 +374,11 @@ async function mandarParaAgenda() {
     const token = await pedirAcesso(CONFIG.googleClientId);
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
     const { total } = await enviarRotina(token, estado.rotina, {
-      hoje: hojeLocal(), timeZone, aoProgredir: (t) => mostrarStatus(t),
+      hoje: hojeLocal(), timeZone, linkSite: location.origin + location.pathname, aoProgredir: (t) => mostrarStatus(t),
     });
     estado.enviada = true;
     salvar();
-    mostrarStatus(`Pronto! ${total} atividade${total === 1 ? '' : 's'} na agenda "Minha Rotina". Abra o Google Agenda no celular pra conferir — os avisos já estão ligados.`, 'ok');
+    mostrarStatus(`Pronto! ${total} atividade${total === 1 ? '' : 's'} na agenda "Minha Rotina". Abra o Google Agenda no celular pra conferir — os avisos já estão ligados. No último dia do período, um lembrete avisa pra revisar a rotina.`, 'ok');
     el.btnAgenda.textContent = 'Atualizar minha agenda';
   } catch (e) {
     mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');

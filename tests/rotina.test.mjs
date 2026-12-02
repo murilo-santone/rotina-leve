@@ -43,6 +43,13 @@ test('sem período informado, usa 1 mês', () => {
   assert.equal(rotina.semanas, 4);
   const ev = montarEventosGoogle(rotina, { hoje: '2026-12-01', timeZone: 'America/Sao_Paulo' });
   assert.equal(ev[0].recurrence[0], 'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4');
+  // lembrete de fim do período: último dia (01/12 + 27 dias), 19h, com aviso
+  const fim = ev.at(-1);
+  assert.equal(ev.length, 2);
+  assert.equal(fim.start.dateTime, '2026-12-28T19:00:00');
+  assert.equal(fim.end.dateTime, '2026-12-28T19:30:00');
+  assert.equal(fim.recurrence, undefined);
+  assert.deepEqual(fim.reminders.overrides, [{ method: 'popup', minutes: 0 }]);
 });
 
 test('gera eventos recorrentes do Google', () => {
@@ -62,4 +69,7 @@ test('gera eventos recorrentes do Google', () => {
   // revisão: domingo 06/12, sem aviso
   assert.equal(ev[2].start.dateTime, '2026-12-06T19:00:00');
   assert.deepEqual(ev[2].reminders.overrides, []);
+  // fim do período usa o horário da revisão semanal; 8 semanas → 25/01/2027
+  assert.equal(ev.length, 4);
+  assert.equal(ev[3].start.dateTime, '2027-01-25T19:00:00');
 });

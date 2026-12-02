@@ -113,11 +113,11 @@ async function apagarEventos(token, agendaId, aoProgredir) {
  * Manda a rotina pra agenda "Minha Rotina": apaga o que o site colocou antes
  * e cria os eventos de novo. Os outros calendários da pessoa não são tocados.
  */
-export async function enviarRotina(token, rotina, { hoje, timeZone, aoProgredir }) {
+export async function enviarRotina(token, rotina, { hoje, timeZone, linkSite, aoProgredir }) {
   aoProgredir?.('Preparando a agenda "Minha Rotina"…');
   const agendaId = await obterAgenda(token, timeZone);
   await apagarEventos(token, agendaId, aoProgredir);
-  const eventos = montarEventosGoogle(rotina, { hoje, timeZone });
+  const eventos = montarEventosGoogle(rotina, { hoje, timeZone, linkSite });
   for (let i = 0; i < eventos.length; i++) {
     aoProgredir?.(`Criando atividades (${i + 1}/${eventos.length})…`);
     await chamar(token, `/calendars/${encodeURIComponent(agendaId)}/events`, {
@@ -125,7 +125,7 @@ export async function enviarRotina(token, rotina, { hoje, timeZone, aoProgredir 
       body: JSON.stringify(eventos[i]),
     });
   }
-  return { agendaId, total: eventos.length };
+  return { agendaId, total: eventos.length - 1 }; // não conta o lembrete de fim do período
 }
 
 /**

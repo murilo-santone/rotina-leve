@@ -146,9 +146,9 @@ export function hojeLocal(agora = new Date()) {
  * Cada atividade começa no primeiro dia válido a partir de `hoje` e se repete
  * semanalmente por `rotina.semanas` semanas.
  */
-export function montarEventosGoogle(rotina, { hoje, timeZone }) {
+export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
   const diaHoje = parseData(hoje).getUTCDay();
-  return rotina.eventos.map((e) => {
+  const eventos = rotina.eventos.map((e) => {
     const indices = e.dias.map((d) => INDICE_DIA[d]);
     let desloc = 0;
     while (!indices.includes((diaHoje + desloc) % 7)) desloc++;
@@ -172,4 +172,31 @@ export function montarEventosGoogle(rotina, { hoje, timeZone }) {
       },
     };
   });
+  eventos.push(eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite }));
+  return eventos;
+}
+
+/** Lembrete no último dia do período, pra pessoa revisar e renovar a rotina. */
+export function eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite = '' }) {
+  const ultimoDia = somarDias(hoje, rotina.semanas * 7 - 1);
+  const revisao = rotina.eventos.find((e) => e.tipo === 'revisao');
+  const inicio = revisao ? revisao.inicio : '19:00';
+  const fimMin = minutos(inicio) + 30;
+  const fim = fimMin >= 24 * 60 ? '23:59' : `${String(Math.floor(fimMin / 60)).padStart(2, '0')}:${String(fimMin % 60).padStart(2, '0')}`;
+  const periodo = rotina.semanas === 4 ? '1 mês' : `${rotina.semanas} semana${rotina.semanas === 1 ? '' : 's'}`;
+  const descricao = [
+    `Hoje termina o período de teste da sua rotina (${periodo}). Depois de hoje, as atividades param de aparecer na agenda.`,
+    'Olhe como foi: o que funcionou, o que não funcionou. Volte no Rotina Leve, conte pra IA e mande a rotina ajustada de novo.',
+    linkSite,
+    'Criado pelo Rotina Leve.',
+  ].filter(Boolean).join('\n\n');
+  return {
+    summary: '📊 Fim do teste: revise sua rotina',
+    description: descricao,
+    colorId: TIPOS.revisao.google,
+    transparency: 'transparent',
+    start: { dateTime: `${ultimoDia}T${inicio}:00`, timeZone },
+    end: { dateTime: `${ultimoDia}T${fim}:00`, timeZone },
+    reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] },
+  };
 }

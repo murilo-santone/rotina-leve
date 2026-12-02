@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tratarChat } from '../functions/api/chat.js';
+import { tratarChat } from '../src/chat.js';
+import worker from '../src/worker.js';
 
 function kvFalso() {
   const m = new Map();
@@ -64,4 +65,14 @@ test('limite da IA vira mensagem amigável', async () => {
 test('sem chave configurada', async () => {
   const r = await tratarChat(pedido(conversa), {}, geminiOk);
   assert.equal(r.status, 500);
+});
+
+test('o Worker manda /api/chat pro chat e o resto pros arquivos do site', async () => {
+  const env = { GEMINI_API_KEY: '', ASSETS: { fetch: async () => new Response('arquivo') } };
+  const site = await worker.fetch(new Request('https://x/index.html'), env);
+  assert.equal(await site.text(), 'arquivo');
+  const get = await worker.fetch(new Request('https://x/api/chat'), env);
+  assert.equal(get.status, 405);
+  const post = await worker.fetch(pedido(conversa), env);
+  assert.equal(post.status, 500); // sem chave: prova que chegou no chat
 });

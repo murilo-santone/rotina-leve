@@ -1,21 +1,17 @@
 // POST /api/chat — conversa com a IA (Gemini), guardando a chave no servidor.
-// Roda como Cloudflare Pages Function. Variáveis de ambiente:
+// Chamado pelo src/worker.js. Variáveis de ambiente (Cloudflare → Worker → Configurações):
 //   GEMINI_API_KEY   (obrigatória, segredo)  chave do Google AI Studio
 //   GEMINI_MODEL     (opcional)              padrão: gemini-flash-latest
 //   LIMITE_POR_DIA   (opcional)              mensagens por pessoa por dia, padrão 40
 //   LIMITE_GLOBAL_DIA(opcional)              mensagens no site todo por dia, padrão 1000
 //   LIMITES          (binding KV, opcional)  sem ele, não há limite (uso local)
 
-import { SYSTEM_PROMPT } from '../../lib/prompt.js';
+import { SYSTEM_PROMPT } from '../lib/prompt.js';
 
 const MAX_MENSAGENS = 30;        // histórico enviado à IA
 const MAX_CHARS_MENSAGEM = 4000;
 const MAX_CHARS_TOTAL = 40000;
 const MAX_CHARS_ROTINA = 20000;
-
-export async function onRequestPost({ request, env }) {
-  return tratarChat(request, env);
-}
 
 export async function tratarChat(request, env, fetchFn = fetch) {
   if (!env.GEMINI_API_KEY) {

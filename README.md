@@ -30,7 +30,9 @@ web/                 site (HTML, CSS e JS puro, sem build)
   google.js          login do Google e envio pra agenda (direto do navegador)
   config.js          configuração pública (ID do cliente Google)
   privacidade.html   política de privacidade
-functions/api/chat.js  servidor do chat: guarda a chave da IA e aplica o limite de uso
+src/worker.js        Worker da Cloudflare: serve o site e encaminha /api/chat
+src/chat.js          servidor do chat: guarda a chave da IA e aplica o limite de uso
+wrangler.jsonc       configuração do Worker
 lib/prompt.js        instruções da IA (o método da rotina)
 tests/               testes automáticos (npm test)
 ```
@@ -56,26 +58,30 @@ Você vai precisar de três contas gratuitas: **GitHub**, **Google** e **Cloudfl
 ### 2. Código no GitHub
 Crie um repositório e envie esta pasta.
 
-### 3. Site no ar (Cloudflare Pages)
-1. No painel da Cloudflare: **Workers & Pages → Criar → Pages → Conectar ao Git** e escolha o repositório.
-2. Configuração de build: comando de build **vazio**, diretório de saída **`web`**.
-3. Em **Configurações → Variáveis e segredos**, adicione `GEMINI_API_KEY` como **segredo**.
-4. Em **Workers & Pages → KV**, crie um namespace (ex.: `rotina-limites`). Depois, no projeto,
-   em **Configurações → Vinculações**, adicione uma vinculação KV com o nome **`LIMITES`**
-   apontando pra ele. Sem isso, o chat funciona, mas sem limite de uso.
-5. Opcional: `LIMITE_POR_DIA`, `LIMITE_GLOBAL_DIA` e `GEMINI_MODEL` como variáveis comuns.
-6. Faça um novo deploy. O site fica em `https://seu-projeto.pages.dev`.
+### 3. Site no ar (Cloudflare Workers)
+1. No painel da Cloudflare: **Workers & Pages → Criar → Importar um repositório Git** e escolha o repositório.
+   O nome do Worker precisa ser igual ao `name` do `wrangler.jsonc` (`rotina-leve`).
+2. Deixe o comando de build vazio e o de deploy como `npx wrangler deploy`. A Cloudflare lê o
+   `wrangler.jsonc` sozinha.
+3. Depois do primeiro deploy, em **Configurações → Variáveis e segredos**, adicione `GEMINI_API_KEY`
+   como **Segredo**.
+4. Opcional, para o limite de uso: em **Armazenamento e bancos de dados → KV**, crie um namespace
+   (ex.: `rotina-limites`), copie o ID e descomente o trecho `kv_namespaces` no `wrangler.jsonc`.
+   Sem isso, o chat funciona, mas sem limite.
+5. Opcional: `LIMITE_POR_DIA`, `LIMITE_GLOBAL_DIA` e `GEMINI_MODEL` como variáveis de texto.
+6. O site fica em `https://rotina-leve.SEU-USUARIO.workers.dev`.
 
 ### 4. Login do Google (Google Cloud)
 1. Acesse https://console.cloud.google.com e crie um projeto. Não precisa de cartão.
 2. **APIs e serviços → Biblioteca:** ative a **Google Calendar API**.
 3. **Tela de consentimento OAuth (Google Auth Platform):** tipo **Externo**. Preencha nome do app,
    e-mail de suporte, link da página inicial e link da política de privacidade
-   (`https://seu-projeto.pages.dev/privacidade.html`).
+   (`https://rotina-leve.SEU-USUARIO.workers.dev/privacidade`).
 4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created`.
 5. **Público:** deixe em **Teste** e adicione os e-mails de quem vai testar (até 100).
 6. **Clientes → Criar cliente:** tipo **Aplicativo da Web**. Em **Origens JavaScript autorizadas**,
-   coloque `https://seu-projeto.pages.dev` (e `http://localhost:8788` pra testar no computador).
+   coloque o endereço do site, ex.: `https://rotina-leve.SEU-USUARIO.workers.dev`
+   (e `http://localhost:8787` pra testar no computador).
 7. Copie o **ID do cliente** e cole em `web/config.js`, no campo `googleClientId`. Envie pro GitHub.
 
 ### 5. Abrir pro público
@@ -88,7 +94,7 @@ mostrando o login e a agenda sendo criada.
 
 ```bash
 cp .dev.vars.example .dev.vars   # e cole sua chave do Gemini
-npm run dev                      # abre em http://localhost:8788
+npm run dev                      # abre em http://localhost:8787
 npm test                         # testes automáticos
 ```
 

@@ -1,0 +1,15 @@
+// Configuração do Worker na Cloudflare.
+// O "name" precisa ser igual ao nome do Worker no painel da Cloudflare.
+{
+  "name": "rotina-leve",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-10-01",
+  "assets": {
+    "directory": "./web",
+    "binding": "ASSETS",
+    "not_found_handling": "404-page"
+  }
+  // Limite de uso (opcional): crie um namespace KV no painel e descomente,
+  // trocando o id pelo do seu namespace.
+  // ,"kv_namespaces": [{ "binding": "LIMITES", "id": "COLE-O-ID-AQUI" }]
+}

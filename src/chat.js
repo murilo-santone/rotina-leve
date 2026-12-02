@@ -186,8 +186,12 @@ export function textoDoStream(corpoSse) {
 
 function montarInstrucoes(corpo) {
   let extra = '';
-  const hoje = typeof corpo?.hoje === 'string' ? corpo.hoje.slice(0, 60) : '';
-  if (hoje) extra += `\n\nCONTEXTO\nHoje é ${hoje}.`;
+  const hoje = typeof corpo?.hoje === 'string' ? corpo.hoje.slice(0, 80) : '';
+  if (hoje) {
+    extra += `\n\nCONTEXTO\nHoje é ${hoje}.`;
+    const iso = /(\d{4}-\d{2}-\d{2})/.exec(hoje)?.[1];
+    if (iso) extra += `\nPróximos dias (use pra acertar o dia da semana): ${proximosDias(iso, 28)}.`;
+  }
   const agenda = corpo?.agendaPessoal;
   if (agenda && typeof agenda.compromissos === 'string') {
     const lidaEm = typeof agenda.lidaEm === 'string' ? agenda.lidaEm.slice(0, 60) : '';
@@ -200,6 +204,21 @@ function montarInstrucoes(corpo) {
     }
   }
   return SYSTEM_PROMPT + extra;
+}
+
+const SIGLAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+/** "qua 02/12 (2026-12-02), qui 03/12 (2026-12-03), ..." a partir de uma data AAAA-MM-DD. */
+export function proximosDias(iso, n) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const base = Date.UTC(y, m - 1, d);
+  if (Number.isNaN(base)) return '';
+  const dias = [];
+  for (let i = 0; i < n; i++) {
+    const dt = new Date(base + i * 86400000);
+    const ymd = dt.toISOString().slice(0, 10);
+    dias.push(`${SIGLAS[dt.getUTCDay()]} ${ymd.slice(8, 10)}/${ymd.slice(5, 7)} (${ymd})`);
+  }
+  return dias.join(', ');
 }
 
 function limparMensagens(lista) {

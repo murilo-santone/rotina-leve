@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { tratarChat } from '../src/chat.js';
+import { tratarChat, proximosDias } from '../src/chat.js';
 import worker from '../src/worker.js';
 
 function kvFalso() {
@@ -155,4 +155,11 @@ test('limite por minuto', async () => {
   const r = await tratarChat(pedido(conversa), env, geminiOk);
   assert.equal(r.status, 429);
   assert.match((await r.json()).erro, /minutinho/);
+});
+
+test('IA recebe a lista dos próximos dias com dia da semana', async () => {
+  assert.equal(proximosDias('2026-12-07', 2), 'seg 07/12 (2026-12-07), ter 08/12 (2026-12-08)');
+  const corpo = { ...conversa, hoje: 'segunda-feira, 7 de dezembro de 2026 (2026-12-07)' };
+  await tratarChat(pedido(corpo), { GEMINI_API_KEY: 'chave' }, geminiOk);
+  assert.match(geminiOk.ultimo.corpo.systemInstruction.parts[0].text, /Próximos dias .*ter 08\/12 \(2026-12-08\)/);
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos } from '../web/rotina.js';
+import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos, diaDaData } from '../web/rotina.js';
 
 const resposta = `Montei sua semana!
 
@@ -115,4 +115,62 @@ test('resume compromissos da agenda pra IA, sem detalhes pessoais', () => {
   ]);
   assert.equal(texto, 'qua 02/12 12:30–13:00: Dentista\nqui 03/12 06:45–07:05: 💪 Treino (repete, livre)\nsex 25/12 dia inteiro: Feriado');
   assert.ok(!texto.includes('segredo') && !texto.includes('Rua X'));
+});
+
+const comPontuais = {
+  semanas: 4,
+  eventos: [
+    { titulo: '📚 Estudo', tipo: 'estudo', dias: ['seg', 'ter', 'qua', 'qui', 'sex'], inicio: '07:00', fim: '08:00', lembrete: 5 },
+    { titulo: '💪 Academia', tipo: 'saude', dias: ['ter', 'qui'], inicio: '18:30', fim: '19:30', lembrete: 10 },
+  ],
+  excecoes: [
+    { data: '2026-12-08', titulo: '📚 Estudo' },
+    { data: '2026-12-08', titulo: '💪 Academia' },   // ter: ok
+    { data: '2026-12-09', titulo: '💪 Academia' },   // qua: academia não acontece -> erro
+    { data: '2026-12-10', titulo: 'Não existe' },    // erro
+  ],
+  avulsos: [
+    { data: '2026-12-08', titulo: '🩺 Consulta', inicio: '08:00', fim: '09:00', lembrete: 60 },
+    { data: '2026-12-08', titulo: '📚 Estudo', tipo: 'estudo', inicio: '20:00', fim: '21:00', lembrete: 5, nota: 'remarcado' },
+    { data: '2026-11-20', titulo: 'Passado', inicio: '10:00', fim: '11:00' },
+    { data: '2026-13-40', titulo: 'Data ruim', inicio: '10:00', fim: '11:00' },
+  ],
+};
+
+test('mudanças pontuais: valida exceções e avulsos', () => {
+  assert.equal(diaDaData('2026-12-08'), 'ter');
+  const { rotina, erros } = validarRotina(comPontuais);
+  assert.deepEqual(rotina.excecoes, [{ data: '2026-12-08', titulo: '📚 Estudo' }, { data: '2026-12-08', titulo: '💪 Academia' }]);
+  assert.equal(rotina.avulsos.length, 3);
+  assert.equal(rotina.avulsos.find((a) => a.titulo === '🩺 Consulta').tipo, 'compromisso'); // padrão
+  assert.equal(erros.length, 3);
+  assert.match(erros.join(' '), /não acontece em qua 09\/12/);
+  assert.match(erros.join(' '), /não achei a atividade "Não existe"/);
+});
+
+test('mudanças pontuais viram EXDATE e eventos de um dia só no Google', () => {
+  const { rotina } = validarRotina(comPontuais);
+  const ev = montarEventosGoogle(rotina, { hoje: '2026-12-01', timeZone: 'America/Sao_Paulo' });
+  const estudo = ev.find((e) => e.summary === '📚 Estudo' && e.recurrence);
+  assert.deepEqual(estudo.recurrence, ['RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR;COUNT=20', 'EXDATE;TZID=America/Sao_Paulo:20261208T070000']);
+  const academia = ev.find((e) => e.summary === '💪 Academia');
+  assert.equal(academia.recurrence[1], 'EXDATE;TZID=America/Sao_Paulo:20261208T183000');
+  const consulta = ev.find((e) => e.summary === '🩺 Consulta');
+  assert.equal(consulta.recurrence, undefined);
+  assert.equal(consulta.start.dateTime, '2026-12-08T08:00:00');
+  assert.equal(consulta.transparency, 'opaque');
+  assert.deepEqual(consulta.reminders.overrides, [{ method: 'popup', minutes: 60 }]);
+  assert.ok(!ev.some((e) => e.summary === 'Passado'), 'avulso que já passou não vai pra agenda');
+  assert.equal(ev.at(-1).summary, '📊 Fim do teste: revise sua rotina');
+});
+
+test('mudanças pontuais voltam da agenda', () => {
+  const { rotina } = validarRotina(comPontuais);
+  const daApi = montarEventosGoogle(rotina, { hoje: '2026-12-01', timeZone: 'America/Sao_Paulo' }).map((e, i) => ({
+    ...e, id: `e${i}`, start: { dateTime: e.start.dateTime + '-03:00' }, end: { dateTime: e.end.dateTime + '-03:00' },
+  }));
+  const { rotina: volta, erros } = rotinaDosEventosGoogle(daApi);
+  assert.deepEqual(erros, []);
+  assert.deepEqual(volta.excecoes, rotina.excecoes);
+  assert.deepEqual(volta.avulsos, rotina.avulsos.filter((a) => a.data >= '2026-12-01'));
 });

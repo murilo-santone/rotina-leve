@@ -63,6 +63,30 @@ function normalizarHora(h) {
   return `${String(hh).padStart(2, '0')}:${m[2]}`;
 }
 
+function normalizarData(d) {
+  if (typeof d !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.trim())) return null;
+  const dt = parseData(d.trim());
+  return Number.isNaN(dt.getTime()) || formatarData(dt) !== d.trim() ? null : d.trim();
+}
+
+const CHAVE_DO_INDICE = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sab'];
+
+/** Dia da semana (seg, ter...) de uma data YYYY-MM-DD. */
+export function diaDaData(ymd) {
+  return CHAVE_DO_INDICE[parseData(ymd).getUTCDay()];
+}
+
+/** "ter 08/12" */
+export function dataCurta(ymd) {
+  return `${NOMES_DIAS[diaDaData(ymd)].slice(0, 3).toLowerCase()} ${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
+}
+
+function lerLembrete(v) {
+  if (v === null || v === undefined || v === false) return null;
+  const n = Math.round(Number(v));
+  return Number.isFinite(n) && n >= 0 && n <= 1440 ? n : null;
+}
+
 export function minutos(hhmm) {
   const [h, m] = hhmm.split(':').map(Number);
   return h * 60 + m;
@@ -89,17 +113,49 @@ export function validarRotina(dados) {
       return;
     }
     const tipo = TIPOS[e?.tipo] ? e.tipo : 'outro';
-    let lembrete = null;
-    if (e?.lembrete !== null && e?.lembrete !== undefined && e?.lembrete !== false) {
-      const n = Math.round(Number(e.lembrete));
-      if (Number.isFinite(n) && n >= 0 && n <= 120) lembrete = n;
-    }
+    const lembrete = lerLembrete(e?.lembrete);
     const nota = typeof e?.nota === 'string' ? e.nota.trim().slice(0, 300) : '';
     eventos.push({ titulo, tipo, dias, inicio, fim, lembrete, nota });
   });
-
   if (dados.eventos.length > 80) erros.push('Só as 80 primeiras atividades foram usadas.');
-  return { rotina: { semanas, eventos }, erros };
+
+  // Mudanças de um dia só: tirar uma atividade da rotina numa data...
+  const excecoes = [];
+  (Array.isArray(dados.excecoes) ? dados.excecoes : []).slice(0, 60).forEach((x) => {
+    const data = normalizarData(x?.data);
+    const titulo = typeof x?.titulo === 'string' ? x.titulo.trim() : '';
+    const ev = eventos.find((e) => e.titulo === titulo);
+    if (!data || !ev) {
+      erros.push(`Mudança pontual ignorada: não achei a atividade "${titulo}"${data ? ` em ${dataCurta(data)}` : ''}.`);
+      return;
+    }
+    if (!ev.dias.includes(diaDaData(data))) {
+      erros.push(`Mudança pontual ignorada: "${titulo}" não acontece em ${dataCurta(data)}.`);
+      return;
+    }
+    if (!excecoes.some((y) => y.data === data && y.titulo === titulo)) excecoes.push({ data, titulo });
+  });
+
+  // ...e atividades avulsas, só numa data (consulta, compromisso, horário remarcado).
+  const avulsos = [];
+  (Array.isArray(dados.avulsos) ? dados.avulsos : []).slice(0, 60).forEach((a, i) => {
+    const data = normalizarData(a?.data);
+    const titulo = typeof a?.titulo === 'string' ? a.titulo.trim().slice(0, 80) : '';
+    const inicio = normalizarHora(a?.inicio);
+    const fim = normalizarHora(a?.fim);
+    if (!data || !titulo || !inicio || !fim || inicio === fim) {
+      erros.push(`Atividade avulsa ${i + 1}${titulo ? ` ("${titulo}")` : ''} ignorada: faltou data, nome ou horário válido.`);
+      return;
+    }
+    avulsos.push({
+      data, titulo, tipo: TIPOS[a?.tipo] ? a.tipo : 'compromisso', inicio, fim,
+      lembrete: lerLembrete(a?.lembrete), nota: typeof a?.nota === 'string' ? a.nota.trim().slice(0, 300) : '',
+    });
+  });
+  excecoes.sort((a, b) => a.data.localeCompare(b.data));
+  avulsos.sort((a, b) => (a.data + a.inicio).localeCompare(b.data + b.inicio));
+
+  return { rotina: { semanas, eventos, excecoes, avulsos }, erros };
 }
 
 /** Eventos de um dia, em ordem de horário. */
@@ -156,6 +212,9 @@ export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
     const viraDia = minutos(e.fim) <= minutos(e.inicio);
     const dataFim = viraDia ? somarDias(dataInicio, 1) : dataInicio;
     const byday = e.dias.map((d) => BYDAY[d]).join(',');
+    const pulos = (rotina.excecoes || [])
+      .filter((x) => x.titulo === e.titulo && x.data >= dataInicio)
+      .map((x) => `${x.data.replace(/-/g, '')}T${e.inicio.replace(':', '')}00`);
     const descricao = [e.nota, 'Criado pelo Rotina Leve.'].filter(Boolean).join('\n\n');
     return {
       summary: e.titulo,
@@ -165,7 +224,10 @@ export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
       transparency: e.tipo === 'compromisso' ? 'opaque' : 'transparent',
       start: { dateTime: `${dataInicio}T${e.inicio}:00`, timeZone },
       end: { dateTime: `${dataFim}T${e.fim}:00`, timeZone },
-      recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${byday};COUNT=${rotina.semanas * e.dias.length}`],
+      recurrence: [
+        `RRULE:FREQ=WEEKLY;BYDAY=${byday};COUNT=${rotina.semanas * e.dias.length}`,
+        ...(pulos.length ? [`EXDATE;TZID=${timeZone}:${pulos.join(',')}`] : []),
+      ],
       reminders: {
         useDefault: false,
         overrides: e.lembrete === null ? [] : [{ method: 'popup', minutes: e.lembrete }],
@@ -174,6 +236,20 @@ export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
       extendedProperties: { private: { rotinaLeveTipo: e.tipo, rotinaLeveNota: e.nota || '' } },
     };
   });
+  for (const a of rotina.avulsos || []) {
+    if (a.data < hoje) continue;
+    const dataFim = minutos(a.fim) <= minutos(a.inicio) ? somarDias(a.data, 1) : a.data;
+    eventos.push({
+      summary: a.titulo,
+      description: [a.nota, 'Criado pelo Rotina Leve.'].filter(Boolean).join('\n\n'),
+      colorId: TIPOS[a.tipo].google,
+      transparency: a.tipo === 'compromisso' ? 'opaque' : 'transparent',
+      start: { dateTime: `${a.data}T${a.inicio}:00`, timeZone },
+      end: { dateTime: `${dataFim}T${a.fim}:00`, timeZone },
+      reminders: { useDefault: false, overrides: a.lembrete === null ? [] : [{ method: 'popup', minutes: a.lembrete }] },
+      extendedProperties: { private: { rotinaLeveAvulso: '1', rotinaLeveTipo: a.tipo, rotinaLeveNota: a.nota || '' } },
+    });
+  }
   eventos.push(eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite }));
   return eventos;
 }
@@ -215,11 +291,31 @@ const TIPO_DA_COR = Object.fromEntries(Object.entries(TIPOS).map(([tipo, t]) => 
  */
 export function rotinaDosEventosGoogle(itens) {
   const eventos = [];
+  const excecoes = [];
+  const avulsos = [];
   let semanas = null;
+  const notaDe = (ev, privado) => (ev.description || '').replace(/\n*\s*Criado pelo Rotina Leve\.?\s*$/, '').trim() || privado.rotinaLeveNota || '';
+  const lembreteDe = (ev) => {
+    const popup = (ev.reminders?.overrides || []).find((o) => o.method === 'popup');
+    return ev.reminders?.useDefault ? 10 : (popup ? popup.minutes : null);
+  };
   for (const ev of itens || []) {
     if (!ev || ev.status === 'cancelled' || ev.recurringEventId) continue;
     const privado = ev.extendedProperties?.private || {};
     if (privado.rotinaLeveFimPeriodo) continue;
+    if (privado.rotinaLeveAvulso && ev.start?.dateTime && ev.end?.dateTime) {
+      avulsos.push({
+        data: ev.start.dateTime.slice(0, 10), titulo: ev.summary || '', tipo: privado.rotinaLeveTipo || TIPO_DA_COR[ev.colorId] || 'compromisso',
+        inicio: ev.start.dateTime.slice(11, 16), fim: ev.end.dateTime.slice(11, 16), lembrete: lembreteDe(ev), nota: notaDe(ev, privado),
+      });
+      continue;
+    }
+    for (const linha of (ev.recurrence || []).filter((r) => r.startsWith('EXDATE'))) {
+      for (const valor of linha.slice(linha.indexOf(':') + 1).split(',')) {
+        const m = /^(\d{4})(\d{2})(\d{2})/.exec(valor.trim());
+        if (m) excecoes.push({ data: `${m[1]}-${m[2]}-${m[3]}`, titulo: ev.summary || '' });
+      }
+    }
     const regra = (ev.recurrence || []).find((r) => r.startsWith('RRULE:'));
     const inicioDt = ev.start?.dateTime;
     const fimDt = ev.end?.dateTime;
@@ -229,19 +325,17 @@ export function rotinaDosEventosGoogle(itens) {
     const dias = (partes.BYDAY || '').split(',').map((c) => DIA_DO_BYDAY[c.replace(/^[+-]?\d+/, '')]).filter(Boolean);
     if (dias.length === 0) dias.push(DIAS[(parseData(inicioDt.slice(0, 10)).getUTCDay() + 6) % 7]);
     if (semanas === null && partes.COUNT) semanas = Math.round(Number(partes.COUNT) / dias.length);
-    const popup = (ev.reminders?.overrides || []).find((o) => o.method === 'popup');
-    const notaDescricao = (ev.description || '').replace(/\n*\s*Criado pelo Rotina Leve\.?\s*$/, '').trim();
     eventos.push({
       titulo: ev.summary || '',
       tipo: privado.rotinaLeveTipo || TIPO_DA_COR[ev.colorId] || 'outro',
       dias,
       inicio: inicioDt.slice(11, 16),
       fim: fimDt.slice(11, 16),
-      lembrete: ev.reminders?.useDefault ? 10 : (popup ? popup.minutes : null),
-      nota: notaDescricao || privado.rotinaLeveNota || '',
+      lembrete: lembreteDe(ev),
+      nota: notaDe(ev, privado),
     });
   }
-  return validarRotina({ semanas: semanas ?? SEMANAS_PADRAO, eventos });
+  return validarRotina({ semanas: semanas ?? SEMANAS_PADRAO, eventos, excecoes, avulsos });
 }
 
 const SIGLA_DIA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];

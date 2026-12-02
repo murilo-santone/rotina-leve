@@ -236,6 +236,18 @@ body[data-aba="semana"] #painel-semana { display: flex; }
 .tipo-compromisso { --cor: var(--t-compromisso); }
 .tipo-outro { --cor: var(--t-outro); }
 
+.pontuais { border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; background: var(--fundo); }
+.pontuais h3 { margin: 0; font-size: .95rem; }
+.pontuais ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.pontual {
+  display: flex; gap: 8px; align-items: center; padding: 8px; border-radius: 9px;
+  background: var(--superficie); font-size: .88rem; border-left: 4px solid var(--t-compromisso);
+}
+.pontual.pulo { border-left-color: var(--erro); }
+.pontual.passado { opacity: .55; }
+.pontual strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pontual span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
 /* ---------- adicionar ---------- */
 
 .adicionar { border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; }

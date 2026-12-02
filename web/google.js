@@ -133,7 +133,7 @@ export async function enviarRotina(token, rotina, { hoje, timeZone, linkSite, ao
       body: JSON.stringify(eventos[i]),
     });
   }
-  return { agendaId, total: eventos.length - 1 }; // não conta o lembrete de fim do período
+  return { agendaId, total: rotina.eventos.length, pontuais: (rotina.excecoes?.length || 0) + (rotina.avulsos?.length || 0) };
 }
 
 /**

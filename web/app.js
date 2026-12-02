@@ -1,6 +1,6 @@
 import {
   DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA, SEMANAS_PADRAO, OPCOES_SEMANAS,
-  extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal, resumirCompromissos,
+  extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal, resumirCompromissos, dataCurta,
 } from './rotina.js';
 import {
   googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina, lerCompromissos, ESCOPO_LEITURA,
@@ -160,7 +160,7 @@ async function enviarMensagem(texto) {
     erroNoChat(mensagemErro);
   };
 
-  const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  const hoje = `${new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })} (${hojeLocal()})`;
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
@@ -286,6 +286,7 @@ function desenharSemana(erros = []) {
     el.semana.appendChild(card);
   }
 
+  desenharPontuais();
   el.btnAgenda.disabled = false;
   el.btnAgenda.textContent = estado.enviada ? 'Atualizar minha agenda' : 'Mandar pra minha agenda';
 }
@@ -303,6 +304,44 @@ function desenharPeriodo(semanas) {
     opt.textContent = o.nome;
     opt.selected = o.semanas === semanas;
     el.selectSemanas.appendChild(opt);
+  }
+}
+
+function desenharPontuais() {
+  const r = estado.rotina;
+  const caixa = $('pontuais');
+  const lista = $('lista-pontuais');
+  lista.innerHTML = '';
+  const hoje = hojeLocal();
+  const itens = [
+    ...(r?.excecoes || []).map((x) => ({ chave: x.data + '0', data: x.data, texto: `Sem ${x.titulo} nesse dia`, tipo: 'pulo', ref: x })),
+    ...(r?.avulsos || []).map((a) => ({
+      chave: a.data + '1' + a.inicio, data: a.data,
+      texto: `${a.inicio}–${a.fim} ${a.titulo}${a.lembrete === null ? '' : ` · 🔔 ${a.lembrete === 0 ? 'na hora' : `${a.lembrete} min antes`}`}`,
+      tipo: 'avulso', ref: a,
+    })),
+  ].sort((a, b) => a.chave.localeCompare(b.chave));
+  caixa.hidden = itens.length === 0;
+  for (const it of itens) {
+    const li = document.createElement('li');
+    li.className = `pontual ${it.tipo}${it.data < hoje ? ' passado' : ''}`;
+    const data = document.createElement('strong');
+    data.textContent = dataCurta(it.data);
+    const texto = document.createElement('span');
+    texto.textContent = it.texto;
+    const remover = document.createElement('button');
+    remover.type = 'button';
+    remover.className = 'remover';
+    remover.textContent = '×';
+    remover.setAttribute('aria-label', `Desfazer: ${it.texto}, ${dataCurta(it.data)}`);
+    remover.addEventListener('click', () => {
+      if (it.tipo === 'pulo') r.excecoes = r.excecoes.filter((x) => x !== it.ref);
+      else r.avulsos = r.avulsos.filter((x) => x !== it.ref);
+      salvar();
+      desenharSemana();
+    });
+    li.append(data, texto, remover);
+    lista.appendChild(li);
   }
 }
 

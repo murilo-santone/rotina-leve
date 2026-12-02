@@ -16,6 +16,9 @@ Grátis, sem baixar aplicativo e de código aberto.
    com avisos só nos momentos de ação.
 5. Quando quiser mudar, volta no chat ("agora vou treinar de manhã"), confere e toca em
    **Atualizar minha agenda**.
+6. Mudanças de um dia só também passam pelo chat: "dia 8 tenho consulta às 8h". A IA tira da rotina
+   o que bate com esse horário só naquele dia, coloca a consulta (e remarca a atividade, se a pessoa
+   quiser), e tudo aparece em **Mudanças pontuais**, na aba Minha semana.
 
 Os avisos e o widget da tela inicial são os do próprio app Google Agenda.
 

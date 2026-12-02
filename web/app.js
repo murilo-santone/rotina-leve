@@ -484,7 +484,7 @@ async function trazerDaAgenda() {
     mostrarStatus('Lendo a agenda "Minha Rotina"…');
     const resultado = await buscarRotina(token);
     if (!temConteudo(resultado?.rotina)) {
-      mostrarStatus('Não encontrei rotina criada pelo site na sua agenda. Converse com a IA pra montar uma.', 'erro');
+      mostrarStatus('Não encontrei uma agenda "Minha Rotina" criada por este site. Se a sua rotina está na sua agenda normal do Google, volte na Conversa, toque em "Analisar minha agenda" e peça pra IA trazer ela pra cá.', 'erro');
       return;
     }
     usarRotinaDaAgenda(resultado);

@@ -115,7 +115,9 @@ Crie um repositório e envie esta pasta.
 3. **Tela de consentimento OAuth (Google Auth Platform):** tipo **Externo**. Preencha nome do app,
    e-mail de suporte, link da página inicial e link da política de privacidade
    (`https://rotina-leve.SEU-USUARIO.workers.dev/privacidade`).
-4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created` e,
+4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created`,
+   `https://www.googleapis.com/auth/calendar.calendarlist.readonly` (só a lista de agendas, pra achar
+   a "Minha Rotina" em outro aparelho) e,
    para o "analisa minha agenda", `https://www.googleapis.com/auth/calendar.events.readonly`.
 5. **Público-alvo:** deixe em **Teste** e, em **Usuários de teste**, adicione o e-mail de cada pessoa
    que for testar (até 100). Quem não estiver na lista recebe "acesso bloqueado" ao mandar pra agenda.

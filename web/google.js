@@ -1,12 +1,16 @@
 // Conexão com o Google Agenda, direto do navegador (sem servidor).
 // Permissão principal: calendar.app.created — o site só consegue criar as próprias
 // agendas e mexer nelas ("Minha Rotina"). Não vê nem mexe no resto.
+// Junto: calendar.calendarlist.readonly — só a LISTA de agendas (nomes), pra achar a
+// "Minha Rotina" em outro aparelho e não criar outra repetida. Não dá acesso a eventos.
 // Permissão opcional: calendar.events.readonly — só quando a pessoa pede pra IA
 // analisar a agenda dela. É só leitura: nada fora da "Minha Rotina" é alterado.
 
 import { NOME_AGENDA, montarEventosGoogle, rotinaDosEventosGoogle } from './rotina.js';
 
-const ESCOPO = 'https://www.googleapis.com/auth/calendar.app.created';
+const ESCOPO_APP = 'https://www.googleapis.com/auth/calendar.app.created';
+const ESCOPO_LISTA = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
+const ESCOPO = `${ESCOPO_APP} ${ESCOPO_LISTA}`;
 export const ESCOPO_LEITURA = 'https://www.googleapis.com/auth/calendar.events.readonly';
 const API = 'https://www.googleapis.com/calendar/v3';
 const CHAVE_AGENDA = 'rotinaLeve.agendaId';
@@ -25,7 +29,7 @@ export function pedirAcesso(clientId, escopo = ESCOPO) {
       scope: escopo,
       callback: (r) => {
         if (r.error) reject(new Error(r.error_description || r.error));
-        else if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, escopo)) {
+        else if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, ...escopo.split(' '))) {
           reject(new Error('Sem essa permissão do Google não dá pra continuar. Tente de novo e marque a opção da agenda.'));
         } else resolve(r.access_token);
       },
@@ -68,15 +72,24 @@ async function acharAgenda(token) {
       if (e.status !== 404 && e.status !== 403) throw e;
     }
   }
-  // Outro aparelho ou navegador: procura uma agenda com o mesmo nome criada pelo site.
-  try {
-    const lista = await chamar(token, '/users/me/calendarList?maxResults=250');
-    const achada = (lista?.items || []).find((c) => c.summary === NOME_AGENDA && c.accessRole === 'owner' && c.description?.includes(MARCA));
+  // Outro aparelho ou navegador: procura na lista de agendas uma criada pelo site.
+  let pagina;
+  do {
+    const q = new URLSearchParams({ maxResults: '250', minAccessRole: 'owner' });
+    if (pagina) q.set('pageToken', pagina);
+    const lista = await chamar(token, `/users/me/calendarList?${q}`);
+    const achada = (lista?.items || []).find((c) => c.description?.includes(MARCA))
+      || (lista?.items || []).find((c) => c.summary === NOME_AGENDA);
     if (achada) {
-      gravarLocal(CHAVE_AGENDA, achada.id);
-      return achada.id;
+      // Confirma pela agenda em si (a descrição da lista pode vir vazia).
+      const cal = await chamar(token, `/calendars/${encodeURIComponent(achada.id)}`).catch(() => null);
+      if (cal?.description?.includes(MARCA)) {
+        gravarLocal(CHAVE_AGENDA, achada.id);
+        return achada.id;
+      }
     }
-  } catch { /* a permissão pode não incluir a lista */ }
+    pagina = lista?.nextPageToken;
+  } while (pagina);
   return null;
 }
 

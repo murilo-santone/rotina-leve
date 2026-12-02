@@ -158,6 +158,23 @@ export function validarRotina(dados) {
   return { rotina: { semanas, eventos, excecoes, avulsos }, erros };
 }
 
+const PALAVRAS_TIPO = [
+  ['desligar', /🌙|desligar|dormir|celular longe|sono/i],
+  ['minimo', /✅|m[íi]nimo do dia/i],
+  ['revisao', /📊|revis[ãa]o/i],
+  ['saude', /💪|🏃|🧘|treino|academia|calistenia|corrida|caminhada|alongamento|exerc[íi]cio|muscula/i],
+  ['estudo', /📚|🎧|🇺🇸|🇬🇧|estud|ingl[êe]s|espanhol|idioma|aula|leitura|curso|teacher|podcast/i],
+  ['foco', /🎯|foco|projeto|deep work/i],
+  ['compromisso', /trabalho|reuni[ãa]o|consulta|m[ée]dico|dentista/i],
+];
+
+/** Adivinha o tipo de uma atividade pelo título (pra eventos que não foram criados pelo site). */
+export function adivinharTipo(titulo) {
+  const t = titulo || '';
+  for (const [tipo, re] of PALAVRAS_TIPO) if (re.test(t)) return tipo;
+  return 'outro';
+}
+
 /** A rotina tem algo pra mandar pra agenda? (atividades semanais ou eventos de um dia só) */
 export function temConteudo(r) {
   return Boolean(r && ((r.eventos?.length || 0) + (r.avulsos?.length || 0)));
@@ -305,7 +322,11 @@ const TIPO_DA_COR = Object.fromEntries(Object.entries(TIPOS).map(([tipo, t]) => 
  * do que está de fato na agenda, inclusive mudanças feitas direto no Google.
  * Exceções de um dia só (eventos com recurringEventId) são ignoradas.
  */
-export function rotinaDosEventosGoogle(itens) {
+export function rotinaDosEventosGoogle(itens, { externo = false } = {}) {
+  // externo = eventos de agendas que NÃO foram criadas pelo site (ex.: a agenda principal).
+  // Nesse caso as cores são da pessoa, então o tipo é adivinhado pelo título.
+  const tipoDe = (ev, privado, padrao) => privado.rotinaLeveTipo
+    || (externo ? adivinharTipo(ev.summary) : TIPO_DA_COR[ev.colorId]) || padrao;
   const eventos = [];
   const excecoes = [];
   const avulsos = [];
@@ -321,7 +342,7 @@ export function rotinaDosEventosGoogle(itens) {
     if (privado.rotinaLeveFimPeriodo) continue;
     if (privado.rotinaLeveAvulso && ev.start?.dateTime && ev.end?.dateTime) {
       avulsos.push({
-        data: ev.start.dateTime.slice(0, 10), titulo: ev.summary || '', tipo: privado.rotinaLeveTipo || TIPO_DA_COR[ev.colorId] || 'compromisso',
+        data: ev.start.dateTime.slice(0, 10), titulo: ev.summary || '', tipo: tipoDe(ev, privado, 'compromisso'),
         inicio: ev.start.dateTime.slice(11, 16), fim: ev.end.dateTime.slice(11, 16), lembrete: lembreteDe(ev), nota: notaDe(ev, privado),
       });
       continue;
@@ -343,7 +364,7 @@ export function rotinaDosEventosGoogle(itens) {
     if (semanas === null && partes.COUNT) semanas = Math.round(Number(partes.COUNT) / dias.length);
     eventos.push({
       titulo: ev.summary || '',
-      tipo: privado.rotinaLeveTipo || TIPO_DA_COR[ev.colorId] || 'outro',
+      tipo: tipoDe(ev, privado, 'outro'),
       dias,
       inicio: inicioDt.slice(11, 16),
       fim: fimDt.slice(11, 16),

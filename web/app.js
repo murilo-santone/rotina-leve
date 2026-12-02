@@ -5,6 +5,7 @@ import {
 } from './rotina.js';
 import {
   googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina, lerCompromissos, ESCOPO_LEITURA,
+  importarDeOutrasAgendas, ESCOPO_IMPORTAR,
 } from './google.js';
 
 const CONFIG = window.ROTINA_CONFIG || {};
@@ -483,11 +484,25 @@ async function trazerDaAgenda() {
     const token = await pedirAcesso(CONFIG.googleClientId);
     mostrarStatus('Lendo a agenda "Minha Rotina"…');
     const resultado = await buscarRotina(token);
-    if (!temConteudo(resultado?.rotina)) {
-      mostrarStatus('Não encontrei uma agenda "Minha Rotina" criada por este site. Se a sua rotina está na sua agenda normal do Google, volte na Conversa, toque em "Analisar minha agenda" e peça pra IA trazer ela pra cá.', 'erro');
+    if (temConteudo(resultado?.rotina)) {
+      // Rotina criada pelo site: continua usando a mesma agenda "Minha Rotina".
+      usarRotinaDaAgenda(resultado);
       return;
     }
-    usarRotinaDaAgenda(resultado);
+    // Não tem "Minha Rotina" do site: procura atividades que se repetem nas outras agendas.
+    if (!confirm('Não achei uma agenda "Minha Rotina" criada por este site.\n\nQuer que eu procure atividades que se repetem toda semana nas suas outras agendas? É só leitura: nada nelas é alterado. Quando você mandar, eu crio a "Minha Rotina" separada.')) {
+      mostrarStatus('');
+      return;
+    }
+    mostrarStatus('Abrindo o login do Google pra ler suas agendas (só leitura)…');
+    const tokenLeitura = await pedirAcesso(CONFIG.googleClientId, ESCOPO_IMPORTAR);
+    mostrarStatus('Procurando sua rotina nas suas agendas…');
+    const importado = await importarDeOutrasAgendas(tokenLeitura);
+    if (!temConteudo(importado.rotina)) {
+      mostrarStatus('Não encontrei atividades que se repetem toda semana nas suas agendas. Converse com a IA pra montar uma rotina.', 'erro');
+      return;
+    }
+    usarRotinaImportada(importado);
   } catch (e) {
     mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
   }
@@ -505,6 +520,26 @@ function usarRotinaDaAgenda(resultado) {
   desenharMensagens();
   desenharSemana(resultado.erros);
   mostrarStatus('Rotina carregada da agenda. Converse com a IA pra ajustar e depois toque em "Atualizar minha agenda".', 'ok');
+}
+
+/** Rotina lida de outra agenda: entra na tela como nova; ao mandar, vira uma "Minha Rotina" separada. */
+function usarRotinaImportada(importado) {
+  estado.rotina = importado.rotina;
+  estado.enviada = false;
+  const nomes = importado.origens.map((o) => (o === 'principal' ? 'na sua agenda principal' : `na agenda "${o}"`));
+  const onde = nomes.length ? nomes.join(' e ') : 'nas suas agendas';
+  estado.mensagens.push({
+    papel: 'ia',
+    texto: `Achei ${onde} **${descreverConteudo(importado.rotina)}** e coloquei em "Minha semana".
+
+- Confira os horários e me diga se quer mudar alguma coisa.
+- Quando tocar em **Mandar pra minha agenda**, eu crio a agenda separada **"Minha Rotina"**. A sua agenda antiga não é alterada.
+- Depois, se quiser, apague os eventos antigos de lá pra não receber aviso em dobro.`,
+  });
+  salvar();
+  desenharMensagens();
+  desenharSemana(importado.erros);
+  mostrarStatus('Rotina encontrada nas suas agendas. Confira e toque em "Mandar pra minha agenda" pra criar a "Minha Rotina".', 'ok');
 }
 
 /** Pessoa pediu pra IA analisar a agenda: lê os compromissos (só leitura) e manda pra conversa. */

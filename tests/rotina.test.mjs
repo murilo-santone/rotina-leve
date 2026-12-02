@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos, diaDaData, temConteudo, descreverConteudo } from '../web/rotina.js';
+import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos, diaDaData, temConteudo, descreverConteudo, adivinharTipo } from '../web/rotina.js';
 
 const resposta = `Montei sua semana!
 
@@ -187,4 +187,22 @@ test('só um evento de um dia, sem rotina semanal', () => {
   assert.equal(ev[0].start.dateTime, '2026-12-04T20:00:00');
   assert.ok(!temConteudo({ eventos: [], avulsos: [] }));
   assert.equal(descreverConteudo({ eventos: [{}, {}], avulsos: [{}] }), '2 atividades semanais e 1 evento de um dia só');
+});
+
+test('importar rotina de outra agenda: tipo pelo título, não pela cor da pessoa', () => {
+  assert.equal(adivinharTipo('💪 Calistenia mínima (15 min)'), 'saude');
+  assert.equal(adivinharTipo('🎧 Inglês no transporte'), 'estudo');
+  assert.equal(adivinharTipo('🌙 Desligar: celular longe da cama'), 'desligar');
+  assert.equal(adivinharTipo('✅ Mínimo do dia'), 'minimo');
+  assert.equal(adivinharTipo('📊 Revisão semanal'), 'revisao');
+  assert.equal(adivinharTipo('🎯 Projeto do amigo'), 'foco');
+  assert.equal(adivinharTipo('🧹 Pausa + vassoura rápida'), 'outro');
+  const itens = [
+    { summary: '💪 Calistenia mínima (15 min)', colorId: '7', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE'], start: { dateTime: '2026-11-30T19:15:00-03:00' }, end: { dateTime: '2026-11-30T19:30:00-03:00' }, reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] }, description: 'Antes de sentar no sofá.' },
+  ];
+  const { rotina } = rotinaDosEventosGoogle(itens, { externo: true });
+  assert.deepEqual(rotina.eventos[0], { titulo: '💪 Calistenia mínima (15 min)', tipo: 'saude', dias: ['seg', 'ter', 'qua'], inicio: '19:15', fim: '19:30', lembrete: 0, nota: 'Antes de sentar no sofá.' });
+  assert.equal(rotina.semanas, 4, 'sem COUNT: período padrão');
+  // sem externo, colorId 7 seria lido como "estudo"
+  assert.equal(rotinaDosEventosGoogle(itens).rotina.eventos[0].tipo, 'estudo');
 });

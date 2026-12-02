@@ -12,6 +12,8 @@ const ESCOPO_APP = 'https://www.googleapis.com/auth/calendar.app.created';
 const ESCOPO_LISTA = 'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
 const ESCOPO = `${ESCOPO_APP} ${ESCOPO_LISTA}`;
 export const ESCOPO_LEITURA = 'https://www.googleapis.com/auth/calendar.events.readonly';
+// Pra procurar a rotina em outras agendas: ler eventos + ver a lista de agendas.
+export const ESCOPO_IMPORTAR = `${ESCOPO_LEITURA} https://www.googleapis.com/auth/calendar.calendarlist.readonly`;
 const API = 'https://www.googleapis.com/calendar/v3';
 const CHAVE_AGENDA = 'rotinaLeve.agendaId';
 // Marca gravada na descrição da agenda: só mexemos em agendas que têm essa marca.
@@ -185,4 +187,37 @@ export async function lerCompromissos(token, { dias = 14 } = {}) {
   });
   const r = await chamar(token, `/calendars/primary/events?${q}`);
   return r?.items || [];
+}
+
+/**
+ * Procura atividades que se repetem toda semana nas OUTRAS agendas da pessoa
+ * (as que não foram criadas pelo site) e monta uma rotina com elas.
+ * Só leitura: nada nessas agendas é alterado. Ao mandar, o site cria a "Minha Rotina" nova.
+ */
+export async function importarDeOutrasAgendas(token) {
+  const lista = await chamar(token, `/users/me/calendarList?${new URLSearchParams({ maxResults: '250', minAccessRole: 'owner' })}`);
+  const agendas = (lista?.items || []).filter((c) => !c.description?.includes(MARCA));
+  const itens = [];
+  const origens = new Set();
+  const agora = new Date().toISOString();
+  for (const agenda of agendas) {
+    let pagina;
+    do {
+      const q = new URLSearchParams({ singleEvents: 'false', timeMin: agora, maxResults: '250' });
+      if (pagina) q.set('pageToken', pagina);
+      const r = await chamar(token, `/calendars/${encodeURIComponent(agenda.id)}/events?${q}`).catch(() => null);
+      for (const ev of r?.items || []) {
+        const semanal = (ev.recurrence || []).some((x) => x.startsWith('RRULE:') && x.includes('FREQ=WEEKLY'));
+        const minha = ev.organizer?.self !== false; // convites de outras pessoas ficam de fora
+        if (semanal && minha && ev.start?.dateTime && ev.status !== 'cancelled') {
+          // Exceções e remarcações antigas da pessoa não vêm junto: só a atividade da semana.
+          itens.push({ ...ev, recurrence: ev.recurrence.filter((x) => x.startsWith('RRULE:')), extendedProperties: undefined });
+          origens.add(agenda.primary ? 'principal' : (agenda.summaryOverride || agenda.summary || agenda.id));
+        }
+      }
+      pagina = r?.nextPageToken;
+    } while (pagina);
+  }
+  const resultado = rotinaDosEventosGoogle(itens, { externo: true });
+  return { ...resultado, origens: [...origens] };
 }

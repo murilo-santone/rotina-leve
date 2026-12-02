@@ -47,7 +47,7 @@ test('responde e monta o pedido pro Gemini', async () => {
   assert.match(c.systemInstruction.parts[0].text, /Hoje é terça-feira/);
   assert.match(c.systemInstruction.parts[0].text, /Rotina atual/);
   assert.equal(geminiOk.ultimo.headers['x-goog-api-key'], 'chave');
-  assert.match(geminiOk.ultimo.url, /gemini-flash-latest:streamGenerateContent\?alt=sse$/);
+  assert.match(geminiOk.ultimo.url, /gemini-flash-lite-latest:streamGenerateContent\?alt=sse$/);
   assert.deepEqual(c.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
 });
 
@@ -118,14 +118,14 @@ test('erro passageiro: tenta de novo e depois usa o modelo reserva', async () =>
   const urls = [];
   const fetchFn = async (url) => {
     urls.push(url);
-    if (url.includes('gemini-flash-latest')) return new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 });
+    if (url.includes('gemini-flash-lite-latest')) return new Response('{"error":{"message":"The model is overloaded"}}', { status: 503 });
     return new Response(sse('Resposta da reserva.'), { status: 200 });
   };
   const r = await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, fetchFn);
   assert.equal(r.status, 200);
   assert.equal(await r.text(), 'Resposta da reserva.');
   assert.equal(urls.length, 3);
-  assert.match(urls[2], /gemini-flash-lite-latest/);
+  assert.match(urls[2], /models\/gemini-flash-latest:/);
 });
 
 test('se tudo falhar, devolve a mensagem padrão', async () => {

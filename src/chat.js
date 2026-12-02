@@ -1,8 +1,8 @@
 // POST /api/chat — conversa com a IA (Gemini), guardando a chave no servidor.
 // Chamado pelo src/worker.js. Variáveis de ambiente (Cloudflare → Worker → Configurações):
 //   GEMINI_API_KEY   (obrigatória, segredo)  chave do Google AI Studio
-//   GEMINI_MODEL     (opcional)              padrão: gemini-flash-latest
-//   GEMINI_MODELO_RESERVA (opcional)         usado se o principal falhar, padrão gemini-flash-lite-latest
+//   GEMINI_MODEL     (opcional)              padrão: gemini-flash-lite-latest
+//   GEMINI_MODELO_RESERVA (opcional)         usado se o principal falhar, padrão gemini-flash-latest
 //   GEMINI_RACIOCINIO(opcional)              nível de raciocínio, padrão low ("" desliga)
 //   LIMITE_POR_DIA   (opcional)              mensagens por pessoa por dia, padrão 40
 //   LIMITE_GLOBAL_DIA(opcional)              mensagens no site todo por dia, padrão 1000
@@ -61,8 +61,9 @@ export async function tratarChat(request, env, fetchFn = fetch) {
   }
 
   const instrucoes = montarInstrucoes(corpo);
-  const modelo = env.GEMINI_MODEL || 'gemini-flash-latest';
-  const reserva = env.GEMINI_MODELO_RESERVA ?? 'gemini-flash-lite-latest'; // "" desliga
+  // Principal: Flash-Lite (rápido e menos disputado na cota grátis). Reserva: Flash.
+  const modelo = env.GEMINI_MODEL || 'gemini-flash-lite-latest';
+  const reserva = env.GEMINI_MODELO_RESERVA ?? 'gemini-flash-latest'; // "" desliga
   const raciocinio = env.GEMINI_RACIOCINIO ?? 'low'; // "" desliga o ajuste
 
   const chamar = (nomeModelo, comRaciocinio) => {

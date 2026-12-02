@@ -37,7 +37,8 @@ lib/prompt.js        instruções da IA (o método da rotina)
 tests/               testes automáticos (npm test)
 ```
 
-- **IA:** Gemini, do Google, que tem uma cota gratuita. A chave fica só no servidor.
+- **IA:** Gemini Flash-Lite, do Google, que tem uma cota gratuita (o Gemini Flash fica de reserva se o
+  principal estiver sobrecarregado). A chave fica só no servidor.
 - **Limite:** 40 mensagens por pessoa por dia e 1000 no site todo (configurável).
 - **Google Agenda:** o site pede só a permissão `calendar.app.created`. Com ela, só consegue criar
   a agenda "Minha Rotina" e mexer nela. Não vê os outros compromissos da pessoa.

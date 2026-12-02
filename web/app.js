@@ -118,6 +118,12 @@ function erroNoChat(texto) {
   el.mensagens.scrollTop = el.mensagens.scrollHeight;
 }
 
+/** Texto que pode aparecer enquanto a resposta chega: esconde o bloco ```rotina (mesmo incompleto). */
+function textoVisivelParcial(texto) {
+  const inicio = texto.search(/```\s*r?o?t?i?n?a?\s*$|```rotina/i);
+  return inicio === -1 ? texto : texto.slice(0, inicio);
+}
+
 async function enviarMensagem(texto) {
   estado.mensagens.push({ papel: 'pessoa', texto });
   salvar();
@@ -125,6 +131,16 @@ async function enviarMensagem(texto) {
   el.enviar.disabled = true;
   el.entrada.disabled = true;
   mostrarDigitando(true);
+
+  const desfazer = (mensagemErro) => {
+    // A mensagem não foi respondida: devolve pra caixa de texto pra tentar de novo.
+    mostrarDigitando(false);
+    estado.mensagens.pop();
+    salvar();
+    desenharMensagens();
+    el.entrada.value = texto;
+    erroNoChat(mensagemErro);
+  };
 
   const hoje = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   try {
@@ -134,30 +150,49 @@ async function enviarMensagem(texto) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, hoje }),
     });
-    const dados = await resp.json().catch(() => ({}));
-    mostrarDigitando(false);
     if (!resp.ok) {
-      // A mensagem não foi respondida: devolve pra caixa de texto pra tentar de novo.
-      estado.mensagens.pop();
-      salvar();
-      desenharMensagens();
-      el.entrada.value = texto;
-      erroNoChat(dados.erro || 'Algo deu errado. Tente de novo.');
+      const dados = await resp.json().catch(() => ({}));
+      desfazer(dados.erro || 'Algo deu errado. Tente de novo.');
       if (dados.limite) atualizarLimite(dados.restantes ?? 0);
       return;
     }
-    estado.mensagens.push({ papel: 'ia', texto: dados.texto });
-    aplicarRotinaDaResposta(dados.texto);
-    salvar();
-    desenharMensagens();
-    atualizarLimite(dados.restantes);
-  } catch {
+
+    // A resposta chega aos pedaços: mostra enquanto a IA escreve.
+    const restantes = resp.headers.get('X-Restantes');
+    const leitor = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let resposta = '';
+    let bolha = null;
+    for (;;) {
+      const { done, value } = await leitor.read();
+      if (done) break;
+      resposta += decoder.decode(value, { stream: true });
+      const visivel = textoVisivelParcial(resposta).trim();
+      if (!visivel) continue;
+      if (!bolha) {
+        mostrarDigitando(false);
+        bolha = document.createElement('div');
+        bolha.className = 'msg msg-ia';
+        el.mensagens.appendChild(bolha);
+      }
+      bolha.innerHTML = formatar(visivel);
+      el.mensagens.scrollTop = el.mensagens.scrollHeight;
+    }
+    resposta += decoder.decode();
+    resposta = resposta.trim();
+    if (!resposta) {
+      desfazer('A IA não conseguiu responder essa. Tente de novo ou reformule a mensagem.');
+      return;
+    }
+
     mostrarDigitando(false);
-    estado.mensagens.pop();
+    estado.mensagens.push({ papel: 'ia', texto: resposta });
+    aplicarRotinaDaResposta(resposta);
     salvar();
     desenharMensagens();
-    el.entrada.value = texto;
-    erroNoChat('A resposta não chegou (sem conexão ou a IA demorou demais). Confira sua internet e tente de novo.');
+    atualizarLimite(restantes === null ? null : Number(restantes));
+  } catch {
+    desfazer('A resposta não chegou (sem conexão ou a IA demorou demais). Confira sua internet e tente de novo.');
   } finally {
     el.enviar.disabled = false;
     el.entrada.disabled = false;

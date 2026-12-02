@@ -2,6 +2,7 @@
 // Chamado pelo src/worker.js. Variáveis de ambiente (Cloudflare → Worker → Configurações):
 //   GEMINI_API_KEY   (obrigatória, segredo)  chave do Google AI Studio
 //   GEMINI_MODEL     (opcional)              padrão: gemini-flash-latest
+//   GEMINI_RACIOCINIO(opcional)              nível de raciocínio, padrão low ("" desliga)
 //   LIMITE_POR_DIA   (opcional)              mensagens por pessoa por dia, padrão 40
 //   LIMITE_GLOBAL_DIA(opcional)              mensagens no site todo por dia, padrão 1000
 //   LIMITES          (binding KV, opcional)  sem ele, não há limite (uso local)
@@ -58,20 +59,35 @@ export async function tratarChat(request, env, fetchFn = fetch) {
 
   const instrucoes = montarInstrucoes(corpo);
   const modelo = env.GEMINI_MODEL || 'gemini-flash-latest';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`;
+  const raciocinio = env.GEMINI_RACIOCINIO ?? 'low'; // "" desliga o ajuste
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:streamGenerateContent?alt=sse`;
 
-  let resp;
-  try {
-    resp = await fetchFn(url, {
+  const chamar = (comRaciocinio) => {
+    const generationConfig = { temperature: 0.7, maxOutputTokens: 8192 };
+    if (comRaciocinio) generationConfig.thinkingConfig = { thinkingLevel: raciocinio };
+    return fetchFn(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: instrucoes }] },
         contents: paraGemini(mensagens),
-        generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
+        generationConfig,
       }),
       signal: AbortSignal.timeout(TEMPO_LIMITE_IA_MS),
     });
+  };
+
+  let resp;
+  try {
+    resp = await chamar(Boolean(raciocinio));
+    // Modelos que não aceitam o nível de raciocínio respondem 400: tenta sem ele.
+    if (resp.status === 400 && raciocinio) {
+      const detalhe = await resp.clone().text().catch(() => '');
+      if (/thinking/i.test(detalhe)) {
+        console.error('[chat] IA recusou thinkingLevel, tentando sem:', modelo, detalhe.slice(0, 300));
+        resp = await chamar(false);
+      }
+    }
   } catch (e) {
     const demorou = e?.name === 'TimeoutError' || e?.name === 'AbortError';
     console.error('[chat] falha ao chamar a IA:', e?.name, e?.message);
@@ -81,23 +97,49 @@ export async function tratarChat(request, env, fetchFn = fetch) {
   if (!resp.ok) {
     const detalhe = await resp.text().catch(() => '');
     console.error('[chat] IA respondeu', resp.status, modelo, detalhe.slice(0, 500));
-  }
-  if (resp.status === 429) {
-    return json({ erro: 'A IA está sem fôlego agora (limite gratuito). Tente de novo em alguns minutos, ou use o formulário em "Minha semana".', limite: true }, 429);
-  }
-  if (!resp.ok) {
+    if (resp.status === 429) {
+      return json({ erro: 'A IA está sem fôlego agora (limite gratuito). Tente de novo em alguns minutos, ou use o formulário em "Minha semana".', limite: true }, 429);
+    }
     return json({ erro: 'A IA não conseguiu responder agora. Tente de novo em instantes.' }, 502);
   }
 
-  const dados = await resp.json().catch(() => null);
-  const partes = dados?.candidates?.[0]?.content?.parts || [];
-  const texto = partes.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim();
-  if (!texto) {
-    console.error('[chat] resposta vazia da IA:', JSON.stringify(dados).slice(0, 500));
-    return json({ erro: 'A IA não conseguiu responder essa. Tente reformular a mensagem.' }, 502);
-  }
+  // Repassa só o texto da resposta, pedaço por pedaço, enquanto a IA escreve.
+  const headers = { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (restantes !== null) headers['X-Restantes'] = String(restantes);
+  return new Response(textoDoStream(resp.body), { status: 200, headers });
+}
 
-  return json({ texto, restantes });
+/** Converte o stream SSE do Gemini num stream só com o texto. */
+export function textoDoStream(corpoSse) {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  let buffer = '';
+  let escreveu = false;
+  const processarLinha = (linha, controller) => {
+    if (!linha.startsWith('data:')) return;
+    const bruto = linha.slice(5).trim();
+    if (!bruto || bruto === '[DONE]') return;
+    let dados;
+    try { dados = JSON.parse(bruto); } catch { return; }
+    const partes = dados?.candidates?.[0]?.content?.parts || [];
+    const texto = partes.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('');
+    if (texto) { escreveu = true; controller.enqueue(encoder.encode(texto)); }
+    const fim = dados?.candidates?.[0]?.finishReason;
+    if (fim && fim !== 'STOP') console.error('[chat] resposta terminou com', fim);
+  };
+  return corpoSse.pipeThrough(new TransformStream({
+    transform(pedaco, controller) {
+      buffer += decoder.decode(pedaco, { stream: true });
+      const linhas = buffer.split(/\r?\n/);
+      buffer = linhas.pop();
+      for (const l of linhas) processarLinha(l, controller);
+    },
+    flush(controller) {
+      buffer += decoder.decode();
+      for (const l of buffer.split(/\r?\n/)) processarLinha(l, controller);
+      if (!escreveu) console.error('[chat] resposta vazia da IA');
+    },
+  }));
 }
 
 function montarInstrucoes(corpo) {

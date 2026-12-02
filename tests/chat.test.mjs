@@ -14,9 +14,23 @@ function pedido(corpo, ip = '1.2.3.4') {
   });
 }
 
+// Simula o stream SSE do Gemini: um pedaço de "pensamento" (deve ser ignorado) e dois de texto.
+function sse(...textos) {
+  const linhas = [
+    `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: 'pensando...', thought: true }] } }] })}`,
+    ...textos.map((t) => `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ text: t }] } }] })}`),
+  ];
+  const corpo = linhas.join('\r\n\r\n') + '\r\n\r\n';
+  // entrega em pedaços pequenos pra testar linhas quebradas no meio
+  const bytes = new TextEncoder().encode(corpo);
+  return new ReadableStream({
+    start(c) { for (let i = 0; i < bytes.length; i += 7) c.enqueue(bytes.slice(i, i + 7)); c.close(); },
+  });
+}
+
 const geminiOk = async (url, opts) => {
   geminiOk.ultimo = { url, corpo: JSON.parse(opts.body), headers: opts.headers };
-  return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'Oi! Me conta mais.' }] } }] }), { status: 200 });
+  return new Response(sse('Oi! Me ', 'conta mais.'), { status: 200 });
 };
 
 const conversa = { mensagens: [{ papel: 'ia', texto: 'Boas-vindas' }, { papel: 'pessoa', texto: 'Quero dormir melhor' }], hoje: 'terça-feira, 1 de dezembro de 2026', rotinaAtual: { semanas: 8, eventos: [] } };
@@ -25,16 +39,16 @@ test('responde e monta o pedido pro Gemini', async () => {
   const env = { GEMINI_API_KEY: 'chave', LIMITES: kvFalso(), LIMITE_POR_DIA: '3' };
   const r = await tratarChat(pedido(conversa), env, geminiOk);
   assert.equal(r.status, 200);
-  const d = await r.json();
-  assert.equal(d.texto, 'Oi! Me conta mais.');
-  assert.equal(d.restantes, 2);
+  assert.equal(await r.text(), 'Oi! Me conta mais.');
+  assert.equal(r.headers.get('X-Restantes'), '2');
   const c = geminiOk.ultimo.corpo;
   assert.equal(c.contents[0].role, 'user');           // começa com a pessoa
   assert.equal(c.contents.at(-1).parts[0].text, 'Quero dormir melhor');
   assert.match(c.systemInstruction.parts[0].text, /Hoje é terça-feira/);
   assert.match(c.systemInstruction.parts[0].text, /Rotina atual/);
   assert.equal(geminiOk.ultimo.headers['x-goog-api-key'], 'chave');
-  assert.match(geminiOk.ultimo.url, /gemini-flash-latest:generateContent$/);
+  assert.match(geminiOk.ultimo.url, /gemini-flash-latest:streamGenerateContent\?alt=sse$/);
+  assert.deepEqual(c.generationConfig.thinkingConfig, { thinkingLevel: 'low' });
 });
 
 test('aplica o limite por pessoa', async () => {
@@ -75,4 +89,27 @@ test('o Worker manda /api/chat pro chat e o resto pros arquivos do site', async 
   assert.equal(get.status, 405);
   const post = await worker.fetch(pedido(conversa), env);
   assert.equal(post.status, 500); // sem chave: prova que chegou no chat
+});
+
+test('se o modelo recusar o nível de raciocínio, tenta sem ele', async () => {
+  const pedidos = [];
+  const fetchFn = async (url, opts) => {
+    const corpo = JSON.parse(opts.body);
+    pedidos.push(corpo);
+    if (corpo.generationConfig.thinkingConfig) return new Response('{"error":{"message":"thinking not supported"}}', { status: 400 });
+    return new Response(sse('Respondi.'), { status: 200 });
+  };
+  const r = await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, fetchFn);
+  assert.equal(r.status, 200);
+  assert.equal(await r.text(), 'Respondi.');
+  assert.equal(pedidos.length, 2);
+  assert.equal(pedidos[1].generationConfig.thinkingConfig, undefined);
+});
+
+test('erro 400 que não é de raciocínio não gera nova tentativa', async () => {
+  let chamadas = 0;
+  const fetchFn = async () => { chamadas++; return new Response('{"error":{"message":"API key not valid"}}', { status: 400 }); };
+  const r = await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, fetchFn);
+  assert.equal(r.status, 502);
+  assert.equal(chamadas, 1);
 });

@@ -48,6 +48,7 @@ test('gera eventos recorrentes do Google', () => {
   assert.equal(ev[0].recurrence[0], 'RRULE:FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=24');
   assert.deepEqual(ev[0].reminders, { useDefault: false, overrides: [{ method: 'popup', minutes: 5 }] });
   assert.equal(ev[0].colorId, '10');
+  assert.equal(ev[0].transparency, 'transparent');
   // desligar: começa hoje (terça) e termina no dia seguinte
   assert.equal(ev[1].start.dateTime, '2026-12-01T23:30:00');
   assert.equal(ev[1].end.dateTime, '2026-12-02T06:30:00');

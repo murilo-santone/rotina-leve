@@ -154,6 +154,8 @@ export function montarEventosGoogle(rotina, { hoje, timeZone }) {
       summary: e.titulo,
       description: descricao,
       colorId: TIPOS[e.tipo].google,
+      // Rotina não ocupa a agenda: a pessoa continua "livre" pra reuniões e convites.
+      transparency: e.tipo === 'compromisso' ? 'opaque' : 'transparent',
       start: { dateTime: `${dataInicio}T${e.inicio}:00`, timeZone },
       end: { dateTime: `${dataFim}T${e.fim}:00`, timeZone },
       recurrence: [`RRULE:FREQ=WEEKLY;BYDAY=${byday};COUNT=${rotina.semanas * e.dias.length}`],

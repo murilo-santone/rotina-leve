@@ -130,6 +130,7 @@ async function enviarMensagem(texto) {
   try {
     const resp = await fetch('/api/chat', {
       method: 'POST',
+      signal: AbortSignal.timeout(90000),
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, hoje }),
     });
@@ -156,7 +157,7 @@ async function enviarMensagem(texto) {
     salvar();
     desenharMensagens();
     el.entrada.value = texto;
-    erroNoChat('Sem conexão com o servidor. Confira sua internet e tente de novo.');
+    erroNoChat('A resposta não chegou (sem conexão ou a IA demorou demais). Confira sua internet e tente de novo.');
   } finally {
     el.enviar.disabled = false;
     el.entrada.disabled = false;

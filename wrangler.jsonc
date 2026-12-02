@@ -4,6 +4,8 @@
   "name": "rotina-leve",
   "main": "src/worker.js",
   "compatibility_date": "2026-10-01",
+  // Registros de erro visíveis no painel (Worker → Observabilidade / Logs).
+  "observability": { "enabled": true },
   "assets": {
     "directory": "./web",
     "binding": "ASSETS",

@@ -12,6 +12,7 @@ const MAX_MENSAGENS = 30;        // histórico enviado à IA
 const MAX_CHARS_MENSAGEM = 4000;
 const MAX_CHARS_TOTAL = 40000;
 const MAX_CHARS_ROTINA = 20000;
+const TEMPO_LIMITE_IA_MS = 75000;
 
 export async function tratarChat(request, env, fetchFn = fetch) {
   if (!env.GEMINI_API_KEY) {
@@ -69,22 +70,30 @@ export async function tratarChat(request, env, fetchFn = fetch) {
         contents: paraGemini(mensagens),
         generationConfig: { temperature: 0.7, maxOutputTokens: 8192 },
       }),
+      signal: AbortSignal.timeout(TEMPO_LIMITE_IA_MS),
     });
-  } catch {
-    return json({ erro: 'Não consegui falar com a IA agora. Tente de novo em instantes.' }, 502);
+  } catch (e) {
+    const demorou = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+    console.error('[chat] falha ao chamar a IA:', e?.name, e?.message);
+    return json({ erro: demorou ? 'A IA demorou demais pra responder. Tente de novo.' : 'Não consegui falar com a IA agora. Tente de novo em instantes.' }, demorou ? 504 : 502);
   }
 
+  if (!resp.ok) {
+    const detalhe = await resp.text().catch(() => '');
+    console.error('[chat] IA respondeu', resp.status, modelo, detalhe.slice(0, 500));
+  }
   if (resp.status === 429) {
     return json({ erro: 'A IA está sem fôlego agora (limite gratuito). Tente de novo em alguns minutos, ou use o formulário em "Minha semana".', limite: true }, 429);
   }
   if (!resp.ok) {
-    return json({ erro: 'A IA respondeu com erro. Tente de novo em instantes.' }, 502);
+    return json({ erro: `A IA respondeu com erro (código ${resp.status}). Tente de novo em instantes.` }, 502);
   }
 
   const dados = await resp.json().catch(() => null);
   const partes = dados?.candidates?.[0]?.content?.parts || [];
   const texto = partes.filter((p) => !p.thought && typeof p.text === 'string').map((p) => p.text).join('').trim();
   if (!texto) {
+    console.error('[chat] resposta vazia da IA:', JSON.stringify(dados).slice(0, 500));
     return json({ erro: 'A IA não conseguiu responder essa. Tente reformular a mensagem.' }, 502);
   }
 

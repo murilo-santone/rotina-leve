@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia } from '../web/rotina.js';
+import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle } from '../web/rotina.js';
 
 const resposta = `Montei sua semana!
 
@@ -72,4 +72,36 @@ test('gera eventos recorrentes do Google', () => {
   // fim do período usa o horário da revisão semanal; 8 semanas → 25/01/2027
   assert.equal(ev.length, 4);
   assert.equal(ev[3].start.dateTime, '2027-01-25T19:00:00');
+});
+
+test('ida e volta: rotina → eventos do Google → rotina', () => {
+  const { rotina } = validarRotina(extrairBlocoRotina(resposta).dados);
+  const enviados = montarEventosGoogle(rotina, { hoje: '2026-12-01', timeZone: 'America/Sao_Paulo' });
+  // Simula o que a API devolve: dateTime com fuso, descrição, ids, e uma exceção de um dia só.
+  const daApi = enviados.map((e, i) => ({
+    ...e, id: `ev${i}`, status: 'confirmed',
+    start: { dateTime: e.start.dateTime + '-03:00', timeZone: e.start.timeZone },
+    end: { dateTime: e.end.dateTime + '-03:00', timeZone: e.end.timeZone },
+  }));
+  daApi.push({ id: 'ev0_x', recurringEventId: 'ev0', summary: 'Treino curto', start: { dateTime: '2026-12-04T09:00:00-03:00' }, end: { dateTime: '2026-12-04T09:20:00-03:00' } });
+  // A pessoa mudou o horário da série inteira do treino direto no Google:
+  daApi[0].start.dateTime = '2026-12-02T06:30:00-03:00';
+  daApi[0].end.dateTime = '2026-12-02T06:50:00-03:00';
+
+  const { rotina: volta, erros } = rotinaDosEventosGoogle(daApi);
+  assert.deepEqual(erros, []);
+  assert.equal(volta.semanas, 8);
+  assert.equal(volta.eventos.length, 3); // sem o lembrete de fim nem a exceção
+  assert.deepEqual(volta.eventos[0], { titulo: 'Treino curto', tipo: 'saude', dias: ['seg', 'qua', 'sex'], inicio: '06:30', fim: '06:50', lembrete: 5, nota: 'antes do café' });
+  assert.equal(volta.eventos[1].inicio, '23:30');
+  assert.equal(volta.eventos[1].fim, '06:30');
+  assert.equal(volta.eventos[2].lembrete, null);
+  assert.equal(volta.eventos[2].tipo, 'outro');
+});
+
+test('evento sem marca do site é reconhecido pela cor', () => {
+  const { rotina } = rotinaDosEventosGoogle([{ summary: 'Foco', colorId: '9', recurrence: ['RRULE:FREQ=WEEKLY;BYDAY=TU,TH;COUNT=8'], start: { dateTime: '2026-12-01T19:00:00-03:00' }, end: { dateTime: '2026-12-01T20:00:00-03:00' }, reminders: { useDefault: false } }]);
+  assert.equal(rotina.eventos[0].tipo, 'foco');
+  assert.deepEqual(rotina.eventos[0].dias, ['ter', 'qui']);
+  assert.equal(rotina.semanas, 4);
 });

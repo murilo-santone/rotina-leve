@@ -2,7 +2,7 @@ import {
   DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA, SEMANAS_PADRAO, OPCOES_SEMANAS,
   extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal,
 } from './rotina.js';
-import { googleDisponivel, pedirAcesso, enviarRotina, removerRotina } from './google.js';
+import { googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina } from './google.js';
 
 const CONFIG = window.ROTINA_CONFIG || {};
 const CHAVE_ESTADO = 'rotinaLeve.estado';
@@ -236,6 +236,7 @@ function desenharSemana(erros = []) {
 
   if (!r || r.eventos.length === 0) {
     el.resumo.textContent = 'Converse com a IA e sua semana aparece aqui.';
+    desenharPeriodo(SEMANAS_PADRAO);
     el.btnAgenda.disabled = true;
     return;
   }
@@ -401,9 +402,39 @@ async function tirarDaAgenda() {
   }
 }
 
+async function trazerDaAgenda() {
+  if (!googlePronto()) return;
+  if (estado.rotina?.eventos.length && !estado.enviada
+    && !confirm('A semana que está na tela ainda não foi pra agenda. Trocar ela pela rotina que está no Google Agenda?')) return;
+  try {
+    mostrarStatus('Abrindo o login do Google…');
+    const token = await pedirAcesso(CONFIG.googleClientId);
+    mostrarStatus('Lendo a agenda "Minha Rotina"…');
+    const resultado = await buscarRotina(token);
+    if (!resultado?.rotina?.eventos.length) {
+      mostrarStatus('Não encontrei rotina criada pelo site na sua agenda. Converse com a IA pra montar uma.', 'erro');
+      return;
+    }
+    estado.rotina = resultado.rotina;
+    estado.enviada = true;
+    const n = resultado.rotina.eventos.length;
+    estado.mensagens.push({
+      papel: 'ia',
+      texto: `Trouxe sua rotina da agenda: **${n} atividade${n === 1 ? '' : 's'}**, do jeito que está no Google Agenda agora. Ela está em "Minha semana".\n\nO que você quer mudar? Pode me contar como foram os últimos dias também.`,
+    });
+    salvar();
+    desenharMensagens();
+    desenharSemana(resultado.erros);
+    mostrarStatus('Rotina carregada da agenda. Converse com a IA pra ajustar e depois toque em "Atualizar minha agenda".', 'ok');
+  } catch (e) {
+    mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
+  }
+}
+
 async function mandarParaAgenda() {
   el.status.className = 'status';
   if (!googlePronto()) return;
+  if (estado.enviada && !confirm('Atualizar a agenda "Minha Rotina" com esta semana? Mudanças feitas direto no Google Agenda em um dia só (ex.: "somente este evento") vão ser substituídas.')) return;
   el.btnAgenda.disabled = true;
   try {
     mostrarStatus('Abrindo o login do Google…');
@@ -452,6 +483,7 @@ function iniciar() {
   $('aba-semana').addEventListener('click', () => mostrarAba('semana'));
   el.btnAgenda.addEventListener('click', mandarParaAgenda);
   $('btn-remover-agenda').addEventListener('click', tirarDaAgenda);
+  $('btn-trazer-agenda').addEventListener('click', trazerDaAgenda);
   el.selectSemanas.addEventListener('change', () => {
     if (!estado.rotina) return;
     estado.rotina.semanas = Number(el.selectSemanas.value);

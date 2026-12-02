@@ -182,6 +182,10 @@ body[data-aba="semana"] #painel-chat { display: none; }
 body[data-aba="semana"] #painel-semana { display: flex; }
 
 .cabecalho-semana h2 { margin: 0; font-size: 1.15rem; }
+.trazer {
+  margin-top: 8px; padding: 7px 12px; border-radius: 999px; font-size: .85rem; font-weight: 600;
+  border: 1px solid var(--borda); background: var(--fundo); color: var(--marca);
+}
 .sutil { color: var(--texto-sutil); margin: 2px 0 0; }
 .pequeno { font-size: .85rem; }
 

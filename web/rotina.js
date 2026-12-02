@@ -170,6 +170,8 @@ export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
         useDefault: false,
         overrides: e.lembrete === null ? [] : [{ method: 'popup', minutes: e.lembrete }],
       },
+      // Guardado no evento pra o site conseguir remontar a rotina depois.
+      extendedProperties: { private: { rotinaLeveTipo: e.tipo, rotinaLeveNota: e.nota || '' } },
     };
   });
   eventos.push(eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite }));
@@ -198,5 +200,46 @@ export function eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite = '' }) {
     start: { dateTime: `${ultimoDia}T${inicio}:00`, timeZone },
     end: { dateTime: `${ultimoDia}T${fim}:00`, timeZone },
     reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] },
+    extendedProperties: { private: { rotinaLeveFimPeriodo: '1' } },
   };
+}
+
+const DIA_DO_BYDAY = Object.fromEntries(Object.entries(BYDAY).map(([dia, cod]) => [cod, dia]));
+const TIPO_DA_COR = Object.fromEntries(Object.entries(TIPOS).map(([tipo, t]) => [t.google, tipo]));
+
+/**
+ * Faz o caminho contrário: a partir dos eventos da agenda "Minha Rotina"
+ * (como a API do Google devolve), remonta a rotina. Assim a IA conversa em cima
+ * do que está de fato na agenda, inclusive mudanças feitas direto no Google.
+ * Exceções de um dia só (eventos com recurringEventId) são ignoradas.
+ */
+export function rotinaDosEventosGoogle(itens) {
+  const eventos = [];
+  let semanas = null;
+  for (const ev of itens || []) {
+    if (!ev || ev.status === 'cancelled' || ev.recurringEventId) continue;
+    const privado = ev.extendedProperties?.private || {};
+    if (privado.rotinaLeveFimPeriodo) continue;
+    const regra = (ev.recurrence || []).find((r) => r.startsWith('RRULE:'));
+    const inicioDt = ev.start?.dateTime;
+    const fimDt = ev.end?.dateTime;
+    if (!regra || !inicioDt || !fimDt) continue; // evento solto ou de dia inteiro: não é da rotina
+    const partes = Object.fromEntries(regra.slice(6).split(';').map((p) => p.split('=')));
+    if (partes.FREQ !== 'WEEKLY') continue;
+    const dias = (partes.BYDAY || '').split(',').map((c) => DIA_DO_BYDAY[c.replace(/^[+-]?\d+/, '')]).filter(Boolean);
+    if (dias.length === 0) dias.push(DIAS[(parseData(inicioDt.slice(0, 10)).getUTCDay() + 6) % 7]);
+    if (semanas === null && partes.COUNT) semanas = Math.round(Number(partes.COUNT) / dias.length);
+    const popup = (ev.reminders?.overrides || []).find((o) => o.method === 'popup');
+    const notaDescricao = (ev.description || '').replace(/\n*\s*Criado pelo Rotina Leve\.?\s*$/, '').trim();
+    eventos.push({
+      titulo: ev.summary || '',
+      tipo: privado.rotinaLeveTipo || TIPO_DA_COR[ev.colorId] || 'outro',
+      dias,
+      inicio: inicioDt.slice(11, 16),
+      fim: fimDt.slice(11, 16),
+      lembrete: ev.reminders?.useDefault ? 10 : (popup ? popup.minutes : null),
+      nota: notaDescricao || privado.rotinaLeveNota || '',
+    });
+  }
+  return validarRotina({ semanas: semanas ?? SEMANAS_PADRAO, eventos });
 }

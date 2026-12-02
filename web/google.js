@@ -2,7 +2,7 @@
 // Permissão pedida: calendar.app.created — o site só consegue criar as próprias
 // agendas e mexer nelas. Ele NÃO vê os outros compromissos da pessoa.
 
-import { NOME_AGENDA, montarEventosGoogle } from './rotina.js';
+import { NOME_AGENDA, montarEventosGoogle, rotinaDosEventosGoogle } from './rotina.js';
 
 const ESCOPO = 'https://www.googleapis.com/auth/calendar.app.created';
 const API = 'https://www.googleapis.com/calendar/v3';
@@ -89,16 +89,21 @@ async function obterAgenda(token, timeZone) {
   return nova.id;
 }
 
-async function apagarEventos(token, agendaId, aoProgredir) {
+async function listarEventos(token, agendaId) {
   let pagina;
-  const ids = [];
+  const itens = [];
   do {
     const q = new URLSearchParams({ maxResults: '250', showDeleted: 'false' });
     if (pagina) q.set('pageToken', pagina);
     const r = await chamar(token, `/calendars/${encodeURIComponent(agendaId)}/events?${q}`);
-    for (const ev of r?.items || []) ids.push(ev.id);
+    itens.push(...(r?.items || []));
     pagina = r?.nextPageToken;
   } while (pagina);
+  return itens;
+}
+
+async function apagarEventos(token, agendaId, aoProgredir) {
+  const ids = (await listarEventos(token, agendaId)).map((ev) => ev.id);
   for (let i = 0; i < ids.length; i++) {
     aoProgredir?.(`Limpando a rotina antiga (${i + 1}/${ids.length})…`);
     try {
@@ -138,4 +143,15 @@ export async function removerRotina(token) {
   await chamar(token, `/calendars/${encodeURIComponent(agendaId)}`, { method: 'DELETE' });
   try { localStorage.removeItem(CHAVE_AGENDA); } catch { /* ok */ }
   return true;
+}
+
+/**
+ * Lê a agenda "Minha Rotina" e remonta a rotina a partir dela.
+ * Devolve null se a pessoa ainda não tem agenda criada pelo site.
+ */
+export async function buscarRotina(token) {
+  const agendaId = await acharAgenda(token);
+  if (!agendaId) return null;
+  const itens = await listarEventos(token, agendaId);
+  return rotinaDosEventosGoogle(itens);
 }

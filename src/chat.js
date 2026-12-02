@@ -14,6 +14,7 @@ const MAX_MENSAGENS = 30;        // histórico enviado à IA
 const MAX_CHARS_MENSAGEM = 4000;
 const MAX_CHARS_TOTAL = 40000;
 const MAX_CHARS_ROTINA = 20000;
+const MAX_CHARS_AGENDA = 12000;
 const TEMPO_LIMITE_IA_MS = 60000;
 const ESPERA_NOVA_TENTATIVA_MS = 1200;
 const ERROS_PASSAGEIROS = new Set([429, 500, 502, 503, 504]);
@@ -178,6 +179,11 @@ function montarInstrucoes(corpo) {
   let extra = '';
   const hoje = typeof corpo?.hoje === 'string' ? corpo.hoje.slice(0, 60) : '';
   if (hoje) extra += `\n\nCONTEXTO\nHoje é ${hoje}.`;
+  const agenda = corpo?.agendaPessoal;
+  if (agenda && typeof agenda.compromissos === 'string') {
+    const lidaEm = typeof agenda.lidaEm === 'string' ? agenda.lidaEm.slice(0, 60) : '';
+    extra += `\nAgenda principal da pessoa, lida com a permissão dela${lidaEm ? ` em ${lidaEm}` : ''} (próximos 14 dias, só leitura; "repete" = evento recorrente, "livre" = não marca ocupado):\n${agenda.compromissos.slice(0, MAX_CHARS_AGENDA)}`;
+  }
   if (corpo?.rotinaAtual && typeof corpo.rotinaAtual === 'object') {
     const r = JSON.stringify(corpo.rotinaAtual);
     if (r.length <= MAX_CHARS_ROTINA) {

@@ -243,3 +243,31 @@ export function rotinaDosEventosGoogle(itens) {
   }
   return validarRotina({ semanas: semanas ?? SEMANAS_PADRAO, eventos });
 }
+
+const SIGLA_DIA = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
+
+/**
+ * Resume os compromissos da agenda principal em linhas curtas pra IA.
+ * Só título, dia e horário: descrição, local e convidados ficam de fora.
+ */
+export function resumirCompromissos(itens, { maximo = 200 } = {}) {
+  const linhas = [];
+  for (const ev of itens || []) {
+    if (!ev || ev.status === 'cancelled') continue;
+    const titulo = (ev.summary || '(sem título)').replace(/\s+/g, ' ').trim().slice(0, 80);
+    const extras = [];
+    if (ev.recurringEventId) extras.push('repete');
+    if (ev.transparency === 'transparent') extras.push('livre');
+    const sufixo = extras.length ? ` (${extras.join(', ')})` : '';
+    if (ev.start?.date) {
+      const d = parseData(ev.start.date);
+      linhas.push(`${SIGLA_DIA[d.getUTCDay()]} ${ev.start.date.slice(8, 10)}/${ev.start.date.slice(5, 7)} dia inteiro: ${titulo}${sufixo}`);
+    } else if (ev.start?.dateTime && ev.end?.dateTime) {
+      const data = ev.start.dateTime.slice(0, 10);
+      const d = parseData(data);
+      linhas.push(`${SIGLA_DIA[d.getUTCDay()]} ${data.slice(8, 10)}/${data.slice(5, 7)} ${ev.start.dateTime.slice(11, 16)}–${ev.end.dateTime.slice(11, 16)}: ${titulo}${sufixo}`);
+    }
+    if (linhas.length >= maximo) break;
+  }
+  return linhas.join('\n');
+}

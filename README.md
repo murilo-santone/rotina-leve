@@ -17,6 +17,10 @@ Grátis, sem baixar aplicativo e de código aberto.
 
 Os avisos e o widget da tela inicial são os do próprio app Google Agenda.
 
+A pessoa também pode pedir **"analisa minha agenda"**: com uma permissão extra, só de leitura, o site
+lê os compromissos dos próximos 14 dias (título, dia e horário) e a IA adapta a rotina em volta deles,
+ou traz o que a pessoa quiser pra "Minha Rotina". Nada fora da "Minha Rotina" é alterado.
+
 Pra desistir, é só tocar em **Tirar a rotina da minha agenda**: o site apaga a agenda "Minha Rotina"
 inteira, com tudo que ele criou. Depois, se quiser, tire o acesso do site em
 https://myaccount.google.com/permissions.
@@ -78,7 +82,8 @@ Crie um repositório e envie esta pasta.
 3. **Tela de consentimento OAuth (Google Auth Platform):** tipo **Externo**. Preencha nome do app,
    e-mail de suporte, link da página inicial e link da política de privacidade
    (`https://rotina-leve.SEU-USUARIO.workers.dev/privacidade`).
-4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created`.
+4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created` e,
+   para o "analisa minha agenda", `https://www.googleapis.com/auth/calendar.events.readonly`.
 5. **Público:** deixe em **Teste** e adicione os e-mails de quem vai testar (até 100).
 6. **Clientes → Criar cliente:** tipo **Aplicativo da Web**. Em **Origens JavaScript autorizadas**,
    coloque o endereço do site, ex.: `https://rotina-leve.SEU-USUARIO.workers.dev`

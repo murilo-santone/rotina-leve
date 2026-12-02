@@ -164,7 +164,10 @@ body[data-aba="semana"] #painel-chat { display: none; }
 @keyframes pulo { 0%, 60%, 100% { opacity: .3; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
 @media (prefers-reduced-motion: reduce) { .digitando span { animation: none; opacity: .6; } }
 
-.form-chat { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--borda); align-items: flex-end; }
+.atalhos { display: flex; gap: 8px; padding: 10px 12px 0; border-top: 1px solid var(--borda); }
+.atalhos .trazer { margin-top: 0; }
+.msg-erro.aviso { background: var(--marca-suave); color: var(--texto); }
+.form-chat { display: flex; gap: 8px; padding: 10px 12px 12px; align-items: flex-end; }
 .form-chat textarea {
   flex: 1; resize: none; padding: 10px 14px; border-radius: 20px; border: 1px solid var(--borda);
   background: var(--fundo); max-height: 160px; min-height: 44px;
@@ -227,14 +230,15 @@ body[data-aba="semana"] #painel-semana { display: flex; }
 .adicionar summary { cursor: pointer; font-weight: 600; color: var(--marca); }
 .form-atividade { display: grid; gap: 10px; margin-top: 12px; }
 .form-atividade label { display: grid; gap: 4px; font-size: .88rem; color: var(--texto-sutil); }
-.form-atividade input, .form-atividade select {
+.form-atividade input:not([type="checkbox"]), .form-atividade select {
   padding: 9px 10px; border-radius: 9px; border: 1px solid var(--borda); background: var(--fundo); color: var(--texto); width: 100%;
 }
 .form-atividade .linha { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .form-atividade fieldset { border: 0; padding: 0; margin: 0; }
 .form-atividade legend { font-size: .88rem; color: var(--texto-sutil); margin-bottom: 4px; }
 #checks-dias { display: flex; flex-wrap: wrap; gap: 6px; }
-.check-dia input { position: absolute; opacity: 0; pointer-events: none; }
+.check-dia { position: relative; }
+.check-dia input { position: absolute; inset: 0; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
 .check-dia span {
   display: inline-block; padding: 6px 10px; border-radius: 999px; border: 1px solid var(--borda);
   color: var(--texto); cursor: pointer; font-size: .88rem;

@@ -1,10 +1,13 @@
 // Conexão com o Google Agenda, direto do navegador (sem servidor).
-// Permissão pedida: calendar.app.created — o site só consegue criar as próprias
-// agendas e mexer nelas. Ele NÃO vê os outros compromissos da pessoa.
+// Permissão principal: calendar.app.created — o site só consegue criar as próprias
+// agendas e mexer nelas ("Minha Rotina"). Não vê nem mexe no resto.
+// Permissão opcional: calendar.events.readonly — só quando a pessoa pede pra IA
+// analisar a agenda dela. É só leitura: nada fora da "Minha Rotina" é alterado.
 
 import { NOME_AGENDA, montarEventosGoogle, rotinaDosEventosGoogle } from './rotina.js';
 
 const ESCOPO = 'https://www.googleapis.com/auth/calendar.app.created';
+export const ESCOPO_LEITURA = 'https://www.googleapis.com/auth/calendar.events.readonly';
 const API = 'https://www.googleapis.com/calendar/v3';
 const CHAVE_AGENDA = 'rotinaLeve.agendaId';
 // Marca gravada na descrição da agenda: só mexemos em agendas que têm essa marca.
@@ -15,15 +18,15 @@ export function googleDisponivel() {
 }
 
 /** Abre a janela "Entrar com Google" e devolve um token de acesso (vale ~1h). */
-export function pedirAcesso(clientId) {
+export function pedirAcesso(clientId, escopo = ESCOPO) {
   return new Promise((resolve, reject) => {
     const cliente = window.google.accounts.oauth2.initTokenClient({
       client_id: clientId,
-      scope: ESCOPO,
+      scope: escopo,
       callback: (r) => {
         if (r.error) reject(new Error(r.error_description || r.error));
-        else if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, ESCOPO)) {
-          reject(new Error('Sem a permissão da agenda não dá pra mandar a rotina. Tente de novo e marque a opção da agenda.'));
+        else if (!window.google.accounts.oauth2.hasGrantedAllScopes(r, escopo)) {
+          reject(new Error('Sem essa permissão do Google não dá pra continuar. Tente de novo e marque a opção da agenda.'));
         } else resolve(r.access_token);
       },
       error_callback: (e) => reject(new Error(e?.type === 'popup_closed' ? 'A janela do Google foi fechada antes de terminar.' : 'Não foi possível abrir o login do Google.')),
@@ -154,4 +157,19 @@ export async function buscarRotina(token) {
   if (!agendaId) return null;
   const itens = await listarEventos(token, agendaId);
   return rotinaDosEventosGoogle(itens);
+}
+
+/**
+ * Lê (só leitura) os compromissos da agenda principal da pessoa nos próximos dias.
+ * Usado quando ela pede pra IA analisar a agenda.
+ */
+export async function lerCompromissos(token, { dias = 14 } = {}) {
+  const agora = new Date();
+  const ate = new Date(agora.getTime() + dias * 24 * 60 * 60 * 1000);
+  const q = new URLSearchParams({
+    singleEvents: 'true', orderBy: 'startTime', maxResults: '250',
+    timeMin: agora.toISOString(), timeMax: ate.toISOString(),
+  });
+  const r = await chamar(token, `/calendars/primary/events?${q}`);
+  return r?.items || [];
 }

@@ -136,3 +136,13 @@ test('se tudo falhar, devolve a mensagem padrão', async () => {
   assert.equal(n, 3);
   assert.match((await r.json()).erro, /não conseguiu responder/);
 });
+
+test('agenda lida pela pessoa entra no contexto da IA', async () => {
+  const corpo = { ...conversa, agendaPessoal: { lidaEm: 'quarta, 2 de dezembro', compromissos: 'qua 02/12 12:30–13:00: Dentista' } };
+  const r = await tratarChat(pedido(corpo), { GEMINI_API_KEY: 'chave' }, geminiOk);
+  assert.equal(r.status, 200);
+  const instr = geminiOk.ultimo.corpo.systemInstruction.parts[0].text;
+  assert.match(instr, /Agenda principal da pessoa, lida com a permissão dela em quarta, 2 de dezembro/);
+  assert.match(instr, /Dentista/);
+  assert.match(instr, /\[\[ANALISAR_AGENDA\]\]/); // a IA sabe pedir o botão
+});

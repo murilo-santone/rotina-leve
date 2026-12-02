@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle } from '../web/rotina.js';
+import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos } from '../web/rotina.js';
 
 const resposta = `Montei sua semana!
 
@@ -104,4 +104,15 @@ test('evento sem marca do site é reconhecido pela cor', () => {
   assert.equal(rotina.eventos[0].tipo, 'foco');
   assert.deepEqual(rotina.eventos[0].dias, ['ter', 'qui']);
   assert.equal(rotina.semanas, 4);
+});
+
+test('resume compromissos da agenda pra IA, sem detalhes pessoais', () => {
+  const texto = resumirCompromissos([
+    { summary: 'Dentista', description: 'segredo', location: 'Rua X', start: { dateTime: '2026-12-02T12:30:00-03:00' }, end: { dateTime: '2026-12-02T13:00:00-03:00' } },
+    { summary: '💪 Treino', recurringEventId: 'abc', transparency: 'transparent', start: { dateTime: '2026-12-03T06:45:00-03:00' }, end: { dateTime: '2026-12-03T07:05:00-03:00' } },
+    { summary: 'Feriado', start: { date: '2026-12-25' }, end: { date: '2026-12-26' } },
+    { summary: 'Cancelado', status: 'cancelled', start: { dateTime: '2026-12-04T10:00:00-03:00' }, end: { dateTime: '2026-12-04T11:00:00-03:00' } },
+  ]);
+  assert.equal(texto, 'qua 02/12 12:30–13:00: Dentista\nqui 03/12 06:45–07:05: 💪 Treino (repete, livre)\nsex 25/12 dia inteiro: Feriado');
+  assert.ok(!texto.includes('segredo') && !texto.includes('Rua X'));
 });

@@ -1,14 +1,22 @@
 import {
   DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA, SEMANAS_PADRAO, OPCOES_SEMANAS,
-  extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal,
+  extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal, resumirCompromissos,
 } from './rotina.js';
-import { googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina } from './google.js';
+import {
+  googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina, lerCompromissos, ESCOPO_LEITURA,
+} from './google.js';
 
 const CONFIG = window.ROTINA_CONFIG || {};
 const CHAVE_ESTADO = 'rotinaLeve.estado';
 const HISTORICO_ENVIADO = 30;
+const MARCADOR_AGENDA = /\[\[ANALISAR_AGENDA\]\]/g;
 
 const BOAS_VINDAS = `Oi! Eu vou te ajudar a montar uma rotina leve, que caiba na sua vida de verdade, e depois colocar ela no seu Google Agenda com avisos no celular.
+
+**Como funciona com a sua agenda:**
+- Eu crio uma agenda separada chamada **"Minha Rotina"** no seu Google Agenda. É só nela que eu mexo: seus compromissos e outros calendários ficam do jeito que estão.
+- Já tem coisas na agenda e quer que eu leve em conta? É só pedir **"analisa minha agenda"**. Eu leio seus compromissos (só leitura) e adapto a rotina do jeito que você quiser.
+- Já criou uma "Minha Rotina" aqui antes? Toque em **"Trazer minha rotina da agenda"**, na aba Minha semana.
 
 Pra começar: **o que você quer melhorar** hoje? Pode ser estudo, saúde, sono, um projeto, renda extra... E **por quê** isso é importante pra você?`;
 
@@ -21,7 +29,7 @@ function carregar() {
     const bruto = localStorage.getItem(CHAVE_ESTADO);
     if (bruto) {
       const e = JSON.parse(bruto);
-      if (Array.isArray(e.mensagens)) return { mensagens: e.mensagens, rotina: e.rotina || null, enviada: Boolean(e.enviada) };
+      if (Array.isArray(e.mensagens)) return { mensagens: e.mensagens, rotina: e.rotina || null, enviada: Boolean(e.enviada), agendaPessoal: e.agendaPessoal || null };
     }
   } catch { /* começa do zero */ }
   return { mensagens: [{ papel: 'ia', texto: BOAS_VINDAS }], rotina: null, enviada: false };
@@ -80,7 +88,16 @@ function desenharMensagens() {
     div.className = `msg ${m.papel === 'pessoa' ? 'msg-pessoa' : 'msg-ia'}`;
     if (m.papel === 'ia') {
       const { textoLimpo, dados, erroJson } = extrairBlocoRotina(m.texto);
-      div.innerHTML = formatar(textoLimpo);
+      const pedeAgenda = MARCADOR_AGENDA.test(textoLimpo);
+      div.innerHTML = formatar(textoLimpo.replace(MARCADOR_AGENDA, '').trim());
+      if (pedeAgenda) {
+        const botao = document.createElement('button');
+        botao.type = 'button';
+        botao.className = 'nota-rotina';
+        botao.textContent = '📅 Deixar a IA ler minha agenda (só leitura)';
+        botao.addEventListener('click', analisarAgenda);
+        div.appendChild(botao);
+      }
       if (dados || erroJson) {
         const nota = document.createElement('button');
         nota.type = 'button';
@@ -94,7 +111,8 @@ function desenharMensagens() {
     }
     el.mensagens.appendChild(div);
   }
-  el.mensagens.scrollTop = el.mensagens.scrollHeight;
+  // Só as boas-vindas: mostra do começo. Depois disso, sempre a última mensagem.
+  el.mensagens.scrollTop = estado.mensagens.length <= 1 ? 0 : el.mensagens.scrollHeight;
 }
 
 function mostrarDigitando(ligado) {
@@ -148,7 +166,7 @@ async function enviarMensagem(texto) {
       method: 'POST',
       signal: AbortSignal.timeout(150000),
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, hoje }),
+      body: JSON.stringify({ mensagens: estado.mensagens.slice(-HISTORICO_ENVIADO), rotinaAtual: estado.rotina, agendaPessoal: estado.agendaPessoal || null, hoje }),
     });
     if (!resp.ok) {
       const dados = await resp.json().catch(() => ({}));
@@ -415,21 +433,59 @@ async function trazerDaAgenda() {
       mostrarStatus('Não encontrei rotina criada pelo site na sua agenda. Converse com a IA pra montar uma.', 'erro');
       return;
     }
-    estado.rotina = resultado.rotina;
-    estado.enviada = true;
-    const n = resultado.rotina.eventos.length;
-    estado.mensagens.push({
-      papel: 'ia',
-      texto: `Trouxe sua rotina da agenda: **${n} atividade${n === 1 ? '' : 's'}**, do jeito que está no Google Agenda agora. Ela está em "Minha semana".\n\nO que você quer mudar? Pode me contar como foram os últimos dias também.`,
-    });
-    salvar();
-    desenharMensagens();
-    desenharSemana(resultado.erros);
-    mostrarStatus('Rotina carregada da agenda. Converse com a IA pra ajustar e depois toque em "Atualizar minha agenda".', 'ok');
+    usarRotinaDaAgenda(resultado);
   } catch (e) {
     mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
   }
 }
+
+/** Coloca na tela a rotina lida da agenda e avisa a IA pelo chat. */
+function usarRotinaDaAgenda(resultado) {
+  estado.rotina = resultado.rotina;
+  estado.enviada = true;
+  const n = resultado.rotina.eventos.length;
+  estado.mensagens.push({
+    papel: 'ia',
+    texto: `Trouxe sua rotina da agenda: **${n} atividade${n === 1 ? '' : 's'}**, do jeito que está no Google Agenda agora. Ela está em "Minha semana".\n\nO que você quer mudar? Pode me contar como foram os últimos dias também.`,
+  });
+  salvar();
+  desenharMensagens();
+  desenharSemana(resultado.erros);
+  mostrarStatus('Rotina carregada da agenda. Converse com a IA pra ajustar e depois toque em "Atualizar minha agenda".', 'ok');
+}
+
+/** Pessoa pediu pra IA analisar a agenda: lê os compromissos (só leitura) e manda pra conversa. */
+async function analisarAgenda() {
+  if (!googlePronto()) { erroNoChat(el.status.textContent); return; }
+  try {
+    erroOuAviso('Abrindo o login do Google pra ler sua agenda (só leitura)…');
+    const token = await pedirAcesso(CONFIG.googleClientId, ESCOPO_LEITURA);
+    const itens = await lerCompromissos(token, { dias: 14 });
+    const texto = resumirCompromissos(itens);
+    estado.agendaPessoal = {
+      lidaEm: new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }),
+      compromissos: texto || '(nenhum compromisso nos próximos 14 dias)',
+    };
+    salvar();
+    removerAviso();
+    const n = texto ? texto.split('\n').length : 0;
+    enviarMensagem(`Li minha agenda: ${n} compromisso${n === 1 ? '' : 's'} nos próximos 14 dias. Analisa e me ajuda a encaixar a rotina.`);
+  } catch (e) {
+    removerAviso();
+    erroNoChat(e.message || 'Não consegui ler sua agenda. Tente de novo.');
+  }
+}
+
+function erroOuAviso(texto) {
+  removerAviso();
+  const div = document.createElement('div');
+  div.id = 'aviso-chat';
+  div.className = 'msg msg-erro aviso';
+  div.textContent = texto;
+  el.mensagens.appendChild(div);
+  el.mensagens.scrollTop = el.mensagens.scrollHeight;
+}
+function removerAviso() { document.getElementById('aviso-chat')?.remove(); }
 
 async function mandarParaAgenda() {
   el.status.className = 'status';
@@ -439,6 +495,16 @@ async function mandarParaAgenda() {
   try {
     mostrarStatus('Abrindo o login do Google…');
     const token = await pedirAcesso(CONFIG.googleClientId);
+    if (!estado.enviada) {
+      // Primeira vez neste aparelho: confere se já existe uma "Minha Rotina" na agenda.
+      mostrarStatus('Conferindo se você já tem uma "Minha Rotina"…');
+      const existente = await buscarRotina(token);
+      const n = existente?.rotina?.eventos.length || 0;
+      if (n > 0 && !confirm(`Você já tem uma agenda "Minha Rotina" com ${n} atividade${n === 1 ? '' : 's'}.\n\nOK = substituir pela semana desta tela.\nCancelar = trazer a rotina da agenda pra cá, sem mudar nada.`)) {
+        usarRotinaDaAgenda(existente);
+        return;
+      }
+    }
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
     const { total } = await enviarRotina(token, estado.rotina, {
       hoje: hojeLocal(), timeZone, linkSite: location.origin + location.pathname, aoProgredir: (t) => mostrarStatus(t),
@@ -484,6 +550,7 @@ function iniciar() {
   el.btnAgenda.addEventListener('click', mandarParaAgenda);
   $('btn-remover-agenda').addEventListener('click', tirarDaAgenda);
   $('btn-trazer-agenda').addEventListener('click', trazerDaAgenda);
+  $('btn-analisar').addEventListener('click', analisarAgenda);
   el.selectSemanas.addEventListener('change', () => {
     if (!estado.rotina) return;
     estado.rotina.semanas = Number(el.selectSemanas.value);
@@ -511,7 +578,7 @@ function iniciar() {
 
   $('btn-recomecar').addEventListener('click', () => {
     if (!confirm('Apagar a conversa e a semana deste aparelho? (O que já foi pro Google Agenda continua lá.)')) return;
-    estado = { mensagens: [{ papel: 'ia', texto: BOAS_VINDAS }], rotina: null, enviada: false };
+    estado = { mensagens: [{ papel: 'ia', texto: BOAS_VINDAS }], rotina: null, enviada: false, agendaPessoal: null };
     salvar();
     desenharMensagens();
     desenharSemana();

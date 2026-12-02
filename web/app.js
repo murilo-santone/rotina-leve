@@ -1,5 +1,5 @@
 import {
-  DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA,
+  DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA, SEMANAS_PADRAO, OPCOES_SEMANAS,
   extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal,
 } from './rotina.js';
 import { googleDisponivel, pedirAcesso, enviarRotina, removerRotina } from './google.js';
@@ -37,7 +37,7 @@ const $ = (id) => document.getElementById(id);
 const el = {
   mensagens: $('mensagens'), form: $('form-chat'), entrada: $('entrada'), enviar: $('btn-enviar'),
   infoLimite: $('info-limite'), semana: $('semana'), resumo: $('resumo-semana'), alertas: $('alertas'),
-  btnAgenda: $('btn-agenda'), status: $('status-agenda'), selo: $('selo-semana'), numSemanas: $('num-semanas'),
+  btnAgenda: $('btn-agenda'), status: $('status-agenda'), selo: $('selo-semana'), selectSemanas: $('select-semanas'),
   formAtividade: $('form-atividade'), caixaAdicionar: $('caixa-adicionar'),
 };
 
@@ -204,7 +204,7 @@ function desenharSemana(erros = []) {
     return;
   }
 
-  el.numSemanas.textContent = r.semanas;
+  desenharPeriodo(r.semanas);
   const total = r.eventos.reduce((s, e) => s + e.dias.length, 0);
   el.resumo.textContent = `${r.eventos.length} atividade${r.eventos.length === 1 ? '' : 's'}, ${total} bloco${total === 1 ? '' : 's'} por semana.`;
 
@@ -233,6 +233,22 @@ function desenharSemana(erros = []) {
 
   el.btnAgenda.disabled = false;
   el.btnAgenda.textContent = estado.enviada ? 'Atualizar minha agenda' : 'Mandar pra minha agenda';
+}
+
+function desenharPeriodo(semanas) {
+  const opcoes = [...OPCOES_SEMANAS];
+  if (!opcoes.some((o) => o.semanas === semanas)) {
+    opcoes.push({ semanas, nome: `${semanas} semana${semanas === 1 ? '' : 's'}` });
+    opcoes.sort((a, b) => a.semanas - b.semanas);
+  }
+  el.selectSemanas.innerHTML = '';
+  for (const o of opcoes) {
+    const opt = document.createElement('option');
+    opt.value = String(o.semanas);
+    opt.textContent = o.nome;
+    opt.selected = o.semanas === semanas;
+    el.selectSemanas.appendChild(opt);
+  }
 }
 
 function cartaoAtividade(e, dia) {
@@ -304,7 +320,7 @@ function prepararFormulario() {
       titulo: f.get('titulo'), tipo: f.get('tipo'), dias, inicio: f.get('inicio'), fim: f.get('fim'),
       lembrete: f.get('lembrete') === '' ? null : Number(f.get('lembrete')), nota: f.get('nota'),
     };
-    const base = estado.rotina || { semanas: 8, eventos: [] };
+    const base = estado.rotina || { semanas: SEMANAS_PADRAO, eventos: [] };
     const { rotina, erros } = validarRotina({ semanas: base.semanas, eventos: [...base.eventos, novo] });
     if (erros.length) { desenharSemana(erros); return; }
     estado.rotina = rotina;
@@ -400,6 +416,13 @@ function iniciar() {
   $('aba-semana').addEventListener('click', () => mostrarAba('semana'));
   el.btnAgenda.addEventListener('click', mandarParaAgenda);
   $('btn-remover-agenda').addEventListener('click', tirarDaAgenda);
+  el.selectSemanas.addEventListener('change', () => {
+    if (!estado.rotina) return;
+    estado.rotina.semanas = Number(el.selectSemanas.value);
+    estado.enviada = false;
+    salvar();
+    desenharSemana();
+  });
 
   el.form.addEventListener('submit', (ev) => {
     ev.preventDefault();

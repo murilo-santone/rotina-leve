@@ -38,6 +38,13 @@ test('valida e normaliza', () => {
   assert.equal(avisosPorDia(rotina).dom, 1);
 });
 
+test('sem período informado, usa 1 mês', () => {
+  const { rotina } = validarRotina({ eventos: [{ titulo: 'x', dias: ['seg'], inicio: '10:00', fim: '11:00' }] });
+  assert.equal(rotina.semanas, 4);
+  const ev = montarEventosGoogle(rotina, { hoje: '2026-12-01', timeZone: 'America/Sao_Paulo' });
+  assert.equal(ev[0].recurrence[0], 'RRULE:FREQ=WEEKLY;BYDAY=MO;COUNT=4');
+});
+
 test('gera eventos recorrentes do Google', () => {
   const { rotina } = validarRotina(extrairBlocoRotina(resposta).dados);
   // 2026-12-01 é uma terça-feira

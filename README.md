@@ -10,7 +10,8 @@ Grátis, sem baixar aplicativo e de código aberto.
    objetivos → rotina real → gargalos → semana leve → mínimo do dia → check diário → revisão semanal.
 3. Confere a semana na aba **Minha semana**. Dá pra tirar ou adicionar atividades à mão, sem IA.
 4. Toca em **Mandar pra minha agenda**, entra com o Google e pronto: a rotina aparece numa agenda
-   separada chamada **Minha Rotina**, repetindo por 8 semanas, com avisos só nos momentos de ação.
+   separada chamada **Minha Rotina**, repetindo pelo período escolhido (padrão: 1 mês, como teste),
+   com avisos só nos momentos de ação.
 5. Quando quiser mudar, volta no chat ("agora vou treinar de manhã"), confere e toca em
    **Atualizar minha agenda**.
 

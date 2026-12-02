@@ -25,6 +25,13 @@ export const TIPOS = {
 
 export const NOME_AGENDA = 'Minha Rotina';
 export const MAX_AVISOS_DIA = 4;
+export const SEMANAS_PADRAO = 4;
+export const OPCOES_SEMANAS = [
+  { semanas: 2, nome: '2 semanas' },
+  { semanas: 4, nome: '1 mês (4 semanas)' },
+  { semanas: 8, nome: '2 meses (8 semanas)' },
+  { semanas: 12, nome: '3 meses (12 semanas)' },
+];
 
 const BLOCO = /```rotina\s*([\s\S]*?)```/i;
 
@@ -68,7 +75,7 @@ export function validarRotina(dados) {
     return { rotina: null, erros: ['A rotina veio sem a lista de eventos.'] };
   }
   const semanasNum = Math.round(Number(dados.semanas));
-  const semanas = Number.isFinite(semanasNum) && semanasNum >= 1 && semanasNum <= 26 ? semanasNum : 8;
+  const semanas = Number.isFinite(semanasNum) && semanasNum >= 1 && semanasNum <= 26 ? semanasNum : SEMANAS_PADRAO;
 
   const eventos = [];
   dados.eventos.slice(0, 80).forEach((e, i) => {

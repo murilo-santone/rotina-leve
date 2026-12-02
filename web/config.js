@@ -5,5 +5,5 @@ window.ROTINA_CONFIG = {
   googleClientId: '',
 
   // Link do repositório no GitHub (aparece no rodapé).
-  repositorio: '',
+  repositorio: 'https://github.com/murilo-santone/rotina-leve',
 };

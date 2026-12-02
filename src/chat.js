@@ -86,7 +86,7 @@ export async function tratarChat(request, env, fetchFn = fetch) {
     return json({ erro: 'A IA está sem fôlego agora (limite gratuito). Tente de novo em alguns minutos, ou use o formulário em "Minha semana".', limite: true }, 429);
   }
   if (!resp.ok) {
-    return json({ erro: `A IA respondeu com erro (código ${resp.status}). Tente de novo em instantes.` }, 502);
+    return json({ erro: 'A IA não conseguiu responder agora. Tente de novo em instantes.' }, 502);
   }
 
   const dados = await resp.json().catch(() => null);

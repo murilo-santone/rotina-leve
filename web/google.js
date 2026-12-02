@@ -7,6 +7,8 @@ import { NOME_AGENDA, montarEventosGoogle } from './rotina.js';
 const ESCOPO = 'https://www.googleapis.com/auth/calendar.app.created';
 const API = 'https://www.googleapis.com/calendar/v3';
 const CHAVE_AGENDA = 'rotinaLeve.agendaId';
+// Marca gravada na descrição da agenda: só mexemos em agendas que têm essa marca.
+const MARCA = 'Rotina criada pelo Rotina Leve.';
 
 export function googleDisponivel() {
   return Boolean(window.google?.accounts?.oauth2);
@@ -57,8 +59,8 @@ async function obterAgenda(token, timeZone) {
   const salvo = lerLocal(CHAVE_AGENDA);
   if (salvo) {
     try {
-      await chamar(token, `/calendars/${encodeURIComponent(salvo)}`);
-      return salvo;
+      const cal = await chamar(token, `/calendars/${encodeURIComponent(salvo)}`);
+      if (cal?.description?.includes(MARCA)) return salvo;
     } catch (e) {
       if (e.status !== 404 && e.status !== 403) throw e;
     }
@@ -66,7 +68,7 @@ async function obterAgenda(token, timeZone) {
   // Outro aparelho ou navegador: procura uma agenda com o mesmo nome criada pelo site.
   try {
     const lista = await chamar(token, '/users/me/calendarList?maxResults=250');
-    const achada = (lista?.items || []).find((c) => c.summary === NOME_AGENDA && c.accessRole === 'owner');
+    const achada = (lista?.items || []).find((c) => c.summary === NOME_AGENDA && c.accessRole === 'owner' && c.description?.includes(MARCA));
     if (achada) {
       gravarLocal(CHAVE_AGENDA, achada.id);
       return achada.id;
@@ -75,7 +77,7 @@ async function obterAgenda(token, timeZone) {
 
   const nova = await chamar(token, '/calendars', {
     method: 'POST',
-    body: JSON.stringify({ summary: NOME_AGENDA, description: 'Rotina criada pelo Rotina Leve.', timeZone }),
+    body: JSON.stringify({ summary: NOME_AGENDA, description: MARCA, timeZone }),
   });
   gravarLocal(CHAVE_AGENDA, nova.id);
   return nova.id;

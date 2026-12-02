@@ -3,6 +3,8 @@
 Converse com uma IA, monte uma rotina realista e receba os avisos no celular pelo Google Agenda.
 Grátis, sem baixar aplicativo e de código aberto.
 
+**Site:** https://rotina-leve.muriloex37.workers.dev (em fase de teste)
+
 ## Como funciona pra quem usa
 
 1. Entra no site (celular ou computador).
@@ -25,6 +27,26 @@ Pra desistir, é só tocar em **Tirar a rotina da minha agenda**: o site apaga a
 inteira, com tudo que ele criou. Depois, se quiser, tire o acesso do site em
 https://myaccount.google.com/permissions.
 
+## Pontos de atenção
+
+- **Fase de teste:** o app do Google está em modo "Teste", então só quem foi cadastrado (até 100
+  e-mails) consegue mandar a rotina pra agenda. O chat funciona pra qualquer um.
+- **"O Google não verificou este app":** aparece no login enquanto o app não passa pela verificação
+  do Google. É só tocar em **Continuar**.
+- **Os avisos chegam pelo app Google Agenda:** a pessoa precisa dele no celular, com a mesma conta
+  e as notificações ligadas.
+- **A IA tem limite de uso:** 8 mensagens por minuto por pessoa (e, se o KV estiver ligado, um limite
+  por dia). A cota gratuita do Gemini também tem limite, e o modelo às vezes fica sobrecarregado; o
+  servidor tenta de novo e usa um modelo reserva antes de mostrar erro.
+- **A IA pode errar:** por isso a semana sempre passa pela tela "Minha semana" antes de ir pra agenda.
+- **A conversa fica só no aparelho:** em outro celular, "Trazer minha rotina da agenda" remonta a semana.
+- **Mudanças de um dia só** feitas direto no Google Agenda podem ser substituídas ao atualizar pelo site.
+- **Privacidade:** as mensagens passam pela IA do Google (Gemini). O site não guarda conversas em
+  servidor. Detalhes em `web/privacidade.html`.
+- **Saúde:** o Rotina Leve ajuda a organizar o tempo, mas não substitui profissionais de saúde.
+
+O site mostra esses pontos numa caixa "Pontos de atenção" logo no topo.
+
 ## Como funciona por dentro
 
 ```
@@ -43,9 +65,15 @@ tests/               testes automáticos (npm test)
 
 - **IA:** Gemini Flash-Lite, do Google, que tem uma cota gratuita (o Gemini Flash fica de reserva se o
   principal estiver sobrecarregado). A chave fica só no servidor.
-- **Limite:** 40 mensagens por pessoa por dia e 1000 no site todo (configurável).
-- **Google Agenda:** o site pede só a permissão `calendar.app.created`. Com ela, só consegue criar
-  a agenda "Minha Rotina" e mexer nela. Não vê os outros compromissos da pessoa.
+- **Limite:** 8 mensagens por minuto por pessoa (binding `ratelimits`, já configurado). Opcional, com
+  KV: 40 mensagens por pessoa por dia e 1000 no site todo (configurável).
+- **Erros da IA:** detalhes vão pro log do Worker (Observabilidade, linhas `[chat]`); a pessoa vê só
+  uma mensagem simples.
+- **Google Agenda:** o site pede a permissão `calendar.app.created`. Com ela, só consegue criar
+  a agenda "Minha Rotina" e mexer nela. Os eventos guardam o tipo e a dica de cada atividade, pra
+  o site conseguir remontar a rotina depois ("Trazer minha rotina da agenda").
+- **"Analisa minha agenda" (opcional):** só quando a pessoa pede, o site pede também
+  `calendar.events.readonly` e manda pra IA título, dia e horário dos próximos 14 dias.
 - **Dados:** a conversa e a semana ficam no navegador da pessoa. Não há banco de dados.
 
 A IA responde normalmente e, quando monta ou muda a rotina, termina a mensagem com um bloco
@@ -70,10 +98,12 @@ Crie um repositório e envie esta pasta.
    `wrangler.jsonc` sozinha.
 3. Depois do primeiro deploy, em **Configurações → Variáveis e segredos**, adicione `GEMINI_API_KEY`
    como **Segredo**.
-4. Opcional, para o limite de uso: em **Armazenamento e bancos de dados → KV**, crie um namespace
-   (ex.: `rotina-limites`), copie o ID e descomente o trecho `kv_namespaces` no `wrangler.jsonc`.
-   Sem isso, o chat funciona, mas sem limite.
-5. Opcional: `LIMITE_POR_DIA`, `LIMITE_GLOBAL_DIA` e `GEMINI_MODEL` como variáveis de texto.
+4. O limite por minuto já vem ligado. Opcional, para o limite por dia: em **Armazenamento e bancos
+   de dados → KV**, crie um namespace (ex.: `rotina-limites`), copie o ID e descomente o trecho
+   `kv_namespaces` no `wrangler.jsonc`.
+5. Opcional, como variáveis de texto: `LIMITE_POR_DIA`, `LIMITE_GLOBAL_DIA`, `GEMINI_MODEL`
+   (padrão `gemini-flash-lite-latest`), `GEMINI_MODELO_RESERVA` (padrão `gemini-flash-latest`)
+   e `GEMINI_RACIOCINIO` (padrão `low`).
 6. O site fica em `https://rotina-leve.SEU-USUARIO.workers.dev`.
 
 ### 4. Login do Google (Google Cloud)
@@ -84,7 +114,8 @@ Crie um repositório e envie esta pasta.
    (`https://rotina-leve.SEU-USUARIO.workers.dev/privacidade`).
 4. **Acesso a dados / Escopos:** adicione `https://www.googleapis.com/auth/calendar.app.created` e,
    para o "analisa minha agenda", `https://www.googleapis.com/auth/calendar.events.readonly`.
-5. **Público:** deixe em **Teste** e adicione os e-mails de quem vai testar (até 100).
+5. **Público-alvo:** deixe em **Teste** e, em **Usuários de teste**, adicione o e-mail de cada pessoa
+   que for testar (até 100). Quem não estiver na lista recebe "acesso bloqueado" ao mandar pra agenda.
 6. **Clientes → Criar cliente:** tipo **Aplicativo da Web**. Em **Origens JavaScript autorizadas**,
    coloque o endereço do site, ex.: `https://rotina-leve.SEU-USUARIO.workers.dev`
    (e `http://localhost:8787` pra testar no computador).

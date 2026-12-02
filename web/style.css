@@ -97,6 +97,18 @@ button { cursor: pointer; }
 .topo h1 { font-size: 1.25rem; margin: 0; line-height: 1.2; }
 .topo p { margin: 0; color: var(--texto-sutil); font-size: .92rem; }
 
+/* ---------- pontos de atenção ---------- */
+
+.atencao {
+  max-width: 1200px; width: calc(100% - 32px); margin: 4px auto 8px;
+  background: var(--alerta-fundo); color: var(--alerta-texto); border-radius: 12px; padding: 10px 14px;
+  font-size: .9rem;
+}
+.atencao summary { cursor: pointer; font-weight: 700; }
+.atencao ul { margin: 10px 0 6px; padding-left: 20px; display: grid; gap: 6px; }
+.atencao p { margin: 6px 0 0; }
+.atencao a { color: inherit; }
+
 /* ---------- abas (só no celular) ---------- */
 
 .abas {

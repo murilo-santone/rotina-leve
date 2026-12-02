@@ -146,3 +146,13 @@ test('agenda lida pela pessoa entra no contexto da IA', async () => {
   assert.match(instr, /Dentista/);
   assert.match(instr, /\[\[ANALISAR_AGENDA\]\]/); // a IA sabe pedir o botão
 });
+
+test('limite por minuto', async () => {
+  let n = 0;
+  const env = { GEMINI_API_KEY: 'chave', LIMITADOR: { limit: async ({ key }) => ({ success: key === '1.2.3.4' && ++n <= 2 }) } };
+  assert.equal((await tratarChat(pedido(conversa), env, geminiOk)).status, 200);
+  assert.equal((await tratarChat(pedido(conversa), env, geminiOk)).status, 200);
+  const r = await tratarChat(pedido(conversa), env, geminiOk);
+  assert.equal(r.status, 429);
+  assert.match((await r.json()).erro, /minutinho/);
+});

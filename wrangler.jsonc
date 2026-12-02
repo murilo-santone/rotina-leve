@@ -10,8 +10,12 @@
     "directory": "./web",
     "binding": "ASSETS",
     "not_found_handling": "404-page"
-  }
-  // Limite de uso (opcional): crie um namespace KV no painel e descomente,
+  },
+  // Limite por minuto, por pessoa (IP). Não precisa criar nada no painel.
+  "ratelimits": [
+    { "name": "LIMITADOR", "namespace_id": "1001", "simple": { "limit": 8, "period": 60 } }
+  ]
+  // Limite por dia (opcional): crie um namespace KV no painel e descomente,
   // trocando o id pelo do seu namespace.
   // ,"kv_namespaces": [{ "binding": "LIMITES", "id": "COLE-O-ID-AQUI" }]
 }

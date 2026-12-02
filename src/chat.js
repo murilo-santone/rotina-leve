@@ -6,7 +6,8 @@
 //   GEMINI_RACIOCINIO(opcional)              nível de raciocínio, padrão low ("" desliga)
 //   LIMITE_POR_DIA   (opcional)              mensagens por pessoa por dia, padrão 40
 //   LIMITE_GLOBAL_DIA(opcional)              mensagens no site todo por dia, padrão 1000
-//   LIMITES          (binding KV, opcional)  sem ele, não há limite (uso local)
+//   LIMITES          (binding KV, opcional)  limite por dia; sem ele, só vale o limite por minuto
+//   LIMITADOR        (binding ratelimits)    limite por minuto, configurado no wrangler.jsonc
 
 import { SYSTEM_PROMPT } from '../lib/prompt.js';
 
@@ -34,13 +35,21 @@ export async function tratarChat(request, env, fetchFn = fetch) {
   const mensagens = limparMensagens(corpo?.mensagens);
   if (!mensagens) return json({ erro: 'Conversa inválida ou longa demais.' }, 400);
 
-  // Limite de uso
+  // Limite por minuto (binding "ratelimits" do wrangler.jsonc): evita rajadas e abuso.
+  const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
+  if (env.LIMITADOR) {
+    const { success } = await env.LIMITADOR.limit({ key: ip });
+    if (!success) {
+      return json({ erro: 'Calma, muitas mensagens seguidas! Espere um minutinho e tente de novo.', limite: true }, 429);
+    }
+  }
+
+  // Limite por dia (opcional, precisa do KV "LIMITES")
   const limitePessoa = numero(env.LIMITE_POR_DIA, 40);
   const limiteGlobal = numero(env.LIMITE_GLOBAL_DIA, 1000);
   let restantes = null;
   if (env.LIMITES) {
     const dia = new Date().toISOString().slice(0, 10);
-    const ip = request.headers.get('CF-Connecting-IP') || 'desconhecido';
     const chavePessoa = `p:${dia}:${ip}`;
     const chaveGlobal = `g:${dia}`;
     const [usadoPessoa, usadoGlobal] = await Promise.all([

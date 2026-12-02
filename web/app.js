@@ -171,7 +171,7 @@ async function enviarMensagem(texto) {
     if (!resp.ok) {
       const dados = await resp.json().catch(() => ({}));
       desfazer(dados.erro || 'Algo deu errado. Tente de novo.');
-      if (dados.limite) atualizarLimite(dados.restantes ?? 0);
+      if (dados.limite && dados.restantes !== undefined) atualizarLimite(dados.restantes);
       return;
     }
 

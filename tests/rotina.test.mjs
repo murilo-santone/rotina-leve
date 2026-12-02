@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos, diaDaData } from '../web/rotina.js';
+import { extrairBlocoRotina, validarRotina, montarEventosGoogle, avisosPorDia, rotinaDosEventosGoogle, resumirCompromissos, diaDaData, temConteudo, descreverConteudo } from '../web/rotina.js';
 
 const resposta = `Montei sua semana!
 
@@ -173,4 +173,18 @@ test('mudanças pontuais voltam da agenda', () => {
   assert.deepEqual(erros, []);
   assert.deepEqual(volta.excecoes, rotina.excecoes);
   assert.deepEqual(volta.avulsos, rotina.avulsos.filter((a) => a.data >= '2026-12-01'));
+});
+
+test('só um evento de um dia, sem rotina semanal', () => {
+  const { rotina, erros } = validarRotina({ eventos: [], avulsos: [{ data: '2026-12-04', titulo: '🎉 Evento', inicio: '20:00', fim: '22:00', lembrete: 60 }] });
+  assert.deepEqual(erros, []);
+  assert.ok(temConteudo(rotina));
+  assert.equal(descreverConteudo(rotina), '1 evento de um dia só');
+  const ev = montarEventosGoogle(rotina, { hoje: '2026-12-02', timeZone: 'America/Sao_Paulo' });
+  assert.equal(ev.length, 1, 'sem lembrete de fim do período');
+  assert.equal(ev[0].summary, '🎉 Evento');
+  assert.equal(ev[0].recurrence, undefined);
+  assert.equal(ev[0].start.dateTime, '2026-12-04T20:00:00');
+  assert.ok(!temConteudo({ eventos: [], avulsos: [] }));
+  assert.equal(descreverConteudo({ eventos: [{}, {}], avulsos: [{}] }), '2 atividades semanais e 1 evento de um dia só');
 });

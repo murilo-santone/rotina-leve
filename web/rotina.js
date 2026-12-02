@@ -158,6 +158,21 @@ export function validarRotina(dados) {
   return { rotina: { semanas, eventos, excecoes, avulsos }, erros };
 }
 
+/** A rotina tem algo pra mandar pra agenda? (atividades semanais ou eventos de um dia só) */
+export function temConteudo(r) {
+  return Boolean(r && ((r.eventos?.length || 0) + (r.avulsos?.length || 0)));
+}
+
+/** "6 atividades semanais e 1 evento de um dia só" */
+export function descreverConteudo(r) {
+  const s = r?.eventos?.length || 0;
+  const a = r?.avulsos?.length || 0;
+  const partes = [];
+  if (s) partes.push(`${s} atividade${s === 1 ? '' : 's'} semana${s === 1 ? 'l' : 'is'}`);
+  if (a) partes.push(`${a} evento${a === 1 ? '' : 's'} de um dia só`);
+  return partes.join(' e ') || 'nada';
+}
+
 /** Eventos de um dia, em ordem de horário. */
 export function eventosDoDia(rotina, dia) {
   return (rotina?.eventos || [])
@@ -250,7 +265,8 @@ export function montarEventosGoogle(rotina, { hoje, timeZone, linkSite = '' }) {
       extendedProperties: { private: { rotinaLeveAvulso: '1', rotinaLeveTipo: a.tipo, rotinaLeveNota: a.nota || '' } },
     });
   }
-  eventos.push(eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite }));
+  // Lembrete de revisar a rotina só faz sentido se existe rotina semanal.
+  if (rotina.eventos.length) eventos.push(eventoFimDoPeriodo(rotina, { hoje, timeZone, linkSite }));
   return eventos;
 }
 

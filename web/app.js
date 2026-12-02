@@ -1,6 +1,7 @@
 import {
   DIAS, NOMES_DIAS, TIPOS, MAX_AVISOS_DIA, SEMANAS_PADRAO, OPCOES_SEMANAS,
   extrairBlocoRotina, validarRotina, eventosDoDia, avisosPorDia, hojeLocal, resumirCompromissos, dataCurta,
+  temConteudo, descreverConteudo,
 } from './rotina.js';
 import {
   googleDisponivel, pedirAcesso, enviarRotina, removerRotina, buscarRotina, lerCompromissos, ESCOPO_LEITURA,
@@ -18,7 +19,9 @@ const BOAS_VINDAS = `Oi! Eu vou te ajudar a montar uma rotina leve, que caiba na
 - Já tem coisas na agenda e quer que eu leve em conta? É só pedir **"analisa minha agenda"**. Eu leio seus compromissos (só leitura) e adapto a rotina do jeito que você quiser.
 - Já criou uma "Minha Rotina" aqui antes? Toque em **"Trazer minha rotina da agenda"**, na aba Minha semana.
 
-Pra começar: **o que você quer melhorar** hoje? Pode ser estudo, saúde, sono, um projeto, renda extra... E **por quê** isso é importante pra você?`;
+Pra começar, me conta **o que você precisa**:
+- **montar uma rotina** (estudo, academia, sono, um projeto...)? Me diz o que quer melhorar e por quê;
+- ou só **colocar algo na agenda**? Ex.: "dia 04/12 tenho um evento às 20h".`;
 
 // ---------- estado (fica só no navegador da pessoa) ----------
 
@@ -252,10 +255,22 @@ function desenharSemana(erros = []) {
 
   for (const erro of erros) adicionarAlerta(erro);
 
-  if (!r || r.eventos.length === 0) {
+  const semanal = (r?.eventos?.length || 0) > 0;
+  el.selectSemanas.closest('label').hidden = !semanal;
+  if (!temConteudo(r)) {
     el.resumo.textContent = 'Converse com a IA e sua semana aparece aqui.';
     desenharPeriodo(SEMANAS_PADRAO);
+    desenharPontuais();
     el.btnAgenda.disabled = true;
+    el.btnAgenda.textContent = 'Mandar pra minha agenda';
+    return;
+  }
+  if (!semanal) {
+    // Só eventos de um dia (ex.: "dia 04/12 tenho um evento às 20h"), sem rotina semanal.
+    el.resumo.textContent = `${descreverConteudo(r)}. Sem rotina semanal por enquanto.`;
+    desenharPontuais();
+    el.btnAgenda.disabled = false;
+    el.btnAgenda.textContent = estado.enviada ? 'Atualizar minha agenda' : 'Mandar pra minha agenda';
     return;
   }
 
@@ -461,14 +476,14 @@ async function tirarDaAgenda() {
 
 async function trazerDaAgenda() {
   if (!googlePronto()) return;
-  if (estado.rotina?.eventos.length && !estado.enviada
+  if (temConteudo(estado.rotina) && !estado.enviada
     && !confirm('A semana que está na tela ainda não foi pra agenda. Trocar ela pela rotina que está no Google Agenda?')) return;
   try {
     mostrarStatus('Abrindo o login do Google…');
     const token = await pedirAcesso(CONFIG.googleClientId);
     mostrarStatus('Lendo a agenda "Minha Rotina"…');
     const resultado = await buscarRotina(token);
-    if (!resultado?.rotina?.eventos.length) {
+    if (!temConteudo(resultado?.rotina)) {
       mostrarStatus('Não encontrei rotina criada pelo site na sua agenda. Converse com a IA pra montar uma.', 'erro');
       return;
     }
@@ -482,10 +497,9 @@ async function trazerDaAgenda() {
 function usarRotinaDaAgenda(resultado) {
   estado.rotina = resultado.rotina;
   estado.enviada = true;
-  const n = resultado.rotina.eventos.length;
   estado.mensagens.push({
     papel: 'ia',
-    texto: `Trouxe sua rotina da agenda: **${n} atividade${n === 1 ? '' : 's'}**, do jeito que está no Google Agenda agora. Ela está em "Minha semana".\n\nO que você quer mudar? Pode me contar como foram os últimos dias também.`,
+    texto: `Trouxe sua rotina da agenda: **${descreverConteudo(resultado.rotina)}**, do jeito que está no Google Agenda agora. Ela está em "Minha semana".\n\nO que você quer mudar? Pode me contar como foram os últimos dias também.`,
   });
   salvar();
   desenharMensagens();
@@ -538,24 +552,24 @@ async function mandarParaAgenda() {
       // Primeira vez neste aparelho: confere se já existe uma "Minha Rotina" na agenda.
       mostrarStatus('Conferindo se você já tem uma "Minha Rotina"…');
       const existente = await buscarRotina(token);
-      const n = existente?.rotina?.eventos.length || 0;
-      if (n > 0 && !confirm(`Você já tem uma agenda "Minha Rotina" com ${n} atividade${n === 1 ? '' : 's'}.\n\nOK = substituir pela semana desta tela.\nCancelar = trazer a rotina da agenda pra cá, sem mudar nada.`)) {
+      if (temConteudo(existente?.rotina) && !confirm(`Você já tem uma agenda "Minha Rotina" com ${descreverConteudo(existente.rotina)}.\n\nOK = substituir pela semana desta tela.\nCancelar = trazer a rotina da agenda pra cá, sem mudar nada.`)) {
         usarRotinaDaAgenda(existente);
         return;
       }
     }
     const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
-    const { total } = await enviarRotina(token, estado.rotina, {
+    await enviarRotina(token, estado.rotina, {
       hoje: hojeLocal(), timeZone, linkSite: location.origin + location.pathname, aoProgredir: (t) => mostrarStatus(t),
     });
     estado.enviada = true;
     salvar();
-    mostrarStatus(`Pronto! ${total} atividade${total === 1 ? '' : 's'} na agenda "Minha Rotina". Abra o Google Agenda no celular pra conferir — os avisos já estão ligados. No último dia do período, um lembrete avisa pra revisar a rotina.`, 'ok');
+    const fimPeriodo = estado.rotina.eventos.length ? ' No último dia do período, um lembrete avisa pra revisar a rotina.' : '';
+    mostrarStatus(`Pronto! ${descreverConteudo(estado.rotina)} na agenda "Minha Rotina". Abra o Google Agenda no celular pra conferir — os avisos já estão ligados.${fimPeriodo}`, 'ok');
     el.btnAgenda.textContent = 'Atualizar minha agenda';
   } catch (e) {
     mostrarStatus(e.message || 'Não deu certo. Tente de novo.', 'erro');
   } finally {
-    el.btnAgenda.disabled = !estado.rotina?.eventos.length;
+    el.btnAgenda.disabled = !temConteudo(estado.rotina);
   }
 }
 

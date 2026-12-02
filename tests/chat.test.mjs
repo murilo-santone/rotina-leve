@@ -163,3 +163,10 @@ test('IA recebe a lista dos próximos dias com dia da semana', async () => {
   await tratarChat(pedido(corpo), { GEMINI_API_KEY: 'chave' }, geminiOk);
   assert.match(geminiOk.ultimo.corpo.systemInstruction.parts[0].text, /Próximos dias .*ter 08\/12 \(2026-12-08\)/);
 });
+
+test('instruções mandam atender o pedido antes do método', async () => {
+  await tratarChat(pedido(conversa), { GEMINI_API_KEY: 'chave' }, geminiOk);
+  const instr = geminiOk.ultimo.corpo.systemInstruction.parts[0].text;
+  assert.ok(instr.indexOf('PRIORIDADE: ATENDER O QUE A PESSOA PEDIU') < instr.indexOf('MÉTODO'));
+  assert.match(instr, /"eventos": \[\] e o evento em "avulsos"/);
+});

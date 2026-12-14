@@ -81,7 +81,16 @@ test('sem chave configurada', async () => {
   assert.equal(r.status, 500);
 });
 
-test('o Worker manda /api/chat pro chat e o resto pros arquivos do site', async () => {
+test('site pausado: aviso em todas as páginas e chat sem chamar a IA', async () => {
+  const env = { GEMINI_API_KEY: 'chave', ASSETS: { fetch: async () => new Response('arquivo') } };
+  const pagina = await worker.fetch(new Request('https://x/'), env);
+  assert.equal(pagina.status, 503);
+  assert.match(await pagina.text(), /Rotina Leve está pausado/);
+  const chat = await worker.fetch(pedido(conversa), env);
+  assert.equal(chat.status, 503);
+});
+
+test.skip('(só com o site no ar) o Worker manda /api/chat pro chat e o resto pros arquivos do site', async () => {
   const env = { GEMINI_API_KEY: '', ASSETS: { fetch: async () => new Response('arquivo') } };
   const site = await worker.fetch(new Request('https://x/index.html'), env);
   assert.equal(await site.text(), 'arquivo');

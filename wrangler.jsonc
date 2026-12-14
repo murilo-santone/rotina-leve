@@ -9,9 +9,7 @@
   "assets": {
     "directory": "./web",
     "binding": "ASSETS",
-    "not_found_handling": "404-page",
-    // O Worker atende primeiro (necessário para o modo pausado em src/worker.js).
-    "run_worker_first": true
+    "not_found_handling": "404-page"
   },
   // Limite por minuto, por pessoa (IP). Não precisa criar nada no painel.
   "ratelimits": [

@@ -4,9 +4,7 @@ O Rotina Leve ajuda você a organizar a sua rotina com o apoio de uma inteligên
 
 É gratuito, funciona no navegador (sem instalar aplicativo) e tem código aberto.
 
-> **Status:** o projeto está pausado temporariamente. O site exibe apenas um aviso e a IA não está respondendo.
-
-**Endereço:** https://rotina-leve.muriloex37.workers.dev
+**Acesse:** https://rotina-leve.muriloex37.workers.dev
 
 ## Como usar
 
@@ -48,8 +46,6 @@ Para publicar a sua própria versão, você precisará de contas gratuitas no Gi
 2. **Cloudflare:** importe este repositório em Workers & Pages e cadastre a chave como segredo com o nome `GEMINI_API_KEY`.
 3. **Google Cloud:** ative a Google Calendar API, configure a tela de consentimento com os escopos `calendar.app.created`, `calendar.calendarlist.readonly` e `calendar.events.readonly`, e crie um cliente OAuth do tipo Aplicativo da Web com o endereço do site.
 4. Informe o ID do cliente no arquivo `web/config.js`.
-
-Para colocar o site no ar novamente, altere `PAUSADO` para `false` em `src/worker.js`.
 
 Para executar localmente: `npm run dev`. Para rodar os testes: `npm test`.
 

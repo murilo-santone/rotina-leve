@@ -4,7 +4,7 @@ O Rotina Leve ajuda você a organizar a sua rotina com o apoio de uma inteligên
 
 É gratuito, funciona no navegador (sem instalar aplicativo) e tem código aberto.
 
-**Acesse:** https://rotina-leve.muriloex37.workers.dev
+**Acesse:** https://rotina-leve.muriloex37.workers.dev (desativado no momento)
 
 ## Como usar
 
